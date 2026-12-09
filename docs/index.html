@@ -327,6 +327,19 @@ body.touch .ench{width:200px}body.touch .ench .eb,body.touch .ench .ch{margin:1p
 #cine .tcard .t{font:700 14px Cinzel,serif;color:#9a8f80;margin-top:40px;letter-spacing:.12em}
 </style>
 <div id="cine" class="hidden"></div>
+
+<style>
+#dlg{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:34;width:min(760px,94vw);display:flex;gap:14px;align-items:flex-start;padding:14px 16px;border-radius:12px;background:linear-gradient(160deg,rgba(24,20,18,.96),rgba(10,10,16,.96));box-shadow:0 0 0 1px rgba(255,255,255,.12) inset,0 0 0 2px color-mix(in srgb,var(--dc,#fff) 55%,transparent),0 10px 30px rgba(0,0,0,.6);cursor:pointer;user-select:none}
+#dlg .pt{width:84px;height:112px;flex:none;object-fit:cover;border-radius:8px;box-shadow:0 0 0 2px var(--dc,#fff)}
+#dlg.me{flex-direction:row-reverse}#dlg.me .bd{text-align:right}
+#dlg .bd{flex:1;min-width:0}
+#dlg .nm{font:700 17px Cinzel,serif;color:var(--dc,#fff);margin-bottom:4px}
+#dlg .tx{font:500 20px/1.35 "Cormorant Garamond",serif;color:#f3e8d4;min-height:54px}
+#dlg .nx{font:600 13px Cinzel,serif;color:#9a8f80;margin-top:6px}
+.qmark{position:absolute;left:0;top:0;font:700 34px Cinzel,serif;color:#ffd98a;text-shadow:0 0 12px #ff9a2a,0 2px 6px #000;pointer-events:none}
+body.touch #dlg .pt{width:60px;height:80px}body.touch #dlg .tx{font-size:17px;min-height:44px}
+</style>
+<div id="dlg" class="hidden"><img class="pt" alt=""><div class="bd"><div class="nm"></div><div class="tx"></div><div class="nx">Toucher ou Espace pour continuer ▸</div></div></div>
 <div id="fade"></div>
 
 <script type="importmap">

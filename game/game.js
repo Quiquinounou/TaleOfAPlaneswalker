@@ -1476,6 +1476,7 @@ const keys = {};
 const mouse = new THREE.Vector2(0, 0); let mouseDown = false;
 const aim = new V3();
 addEventListener('keydown', e => {
+  if (dlgOpen()) { if (['Space', 'Enter', 'KeyE', 'NumpadEnter'].includes(e.code)) { e.preventDefault(); nextLine(); } return; }
   keys[e.code] = true;
   if (state !== 'play') return;
   if (e.code === 'Digit1' || e.code === 'Numpad1') castSlot(0);
@@ -2178,11 +2179,106 @@ function toast(msg, dur = 3.6) {
   setTimeout(() => d.classList.remove('on'), dur * 1000); setTimeout(() => d.remove(), dur * 1000 + 600);
   while ($('toast').children.length > 3) $('toast').firstChild.remove();
 }
+// =====================================================================
+// Act I — Bénalia : PNJ, dialogues, quête
+// =====================================================================
+const WHO = {
+  danitha: { name: 'Danitha Capashen', img: 'img/npc_danitha.jpg', col: '#fff1c2' },
+  jaya: { name: 'Jaya Ballard', img: 'img/npc_jaya.jpg', col: '#ff6a2a' },
+  aron: { name: 'Aron', img: 'img/npc_aron.jpg', col: '#ff3a4a' },
+  me: { name: '', img: '', col: '' },
+};
+let dlg = null;
+const dlgOpen = () => !!dlg;
+function say(lines, onDone) {
+  dlg = { lines, i: -1, onDone, typing: null }; mouseDown = false;
+  $('dlg').classList.remove('hidden'); nextLine();
+}
+function nextLine() {
+  if (!dlg) return;
+  const box = $('dlg'), txt = box.querySelector('.tx');
+  if (dlg.typing) { clearInterval(dlg.typing); dlg.typing = null; txt.textContent = dlg.full; return; } // first tap finishes the line
+  dlg.i++;
+  if (dlg.i >= dlg.lines.length) { const cb = dlg.onDone; dlg = null; box.classList.add('hidden'); cb && cb(); return; }
+  const [who, line] = dlg.lines[dlg.i], W = who === 'me' ? { name: hero.name, img: heroPortrait(), col: hero.spark } : WHO[who];
+  box.querySelector('.pt').src = W.img; box.querySelector('.nm').textContent = W.name; box.style.setProperty('--dc', W.col);
+  box.classList.toggle('me', who === 'me');
+  dlg.full = line.replace(/\{name\}/g, hero.name); txt.textContent = ''; let k = 0;
+  dlg.typing = setInterval(() => { k += 2; txt.textContent = dlg.full.slice(0, k); if (k >= dlg.full.length) { clearInterval(dlg.typing); dlg.typing = null; } }, 22);
+}
+$('dlg').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); nextLine(); });
+
+// NPC bodies: the hero rig, re-tinted, until they get their own models
+const NPCS = {};
+function makeNPC(id, x, z, tint, scale = 1) {
+  const src = GLB.heroF || GLB.heroH; if (!src) return null;
+  const r = makeRig(src, 2.25 * scale);
+  r.model.traverse(o => { if (o.isMesh) { o.material.color = new THREE.Color(tint); o.material.emissive = new THREE.Color(tint); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.55; } });
+  const halo = glowSprite(tint, 1.2 / r.k, 0.25); halo.position.y = 1.3 / r.k; r.holder.add(halo);
+  const g = r.root; g.position.set(x, groundY(x, z), z); scene.add(g);
+  const mark = document.createElement('div'); mark.className = 'qmark'; $('fx').appendChild(mark);
+  const n = { id, r, g, st: {}, mark, face: 0 }; NPCS[id] = n; return n;
+}
+function placeNPC(id, x, z) { const n = NPCS[id]; if (n) n.g.position.set(x, groundY(x, z), z); }
+let Q = 0; // quest step
+const QUEST = [
+  'Parler à l\'inconnue en armure',
+  'Trouver Jaya au pied de la montagne',
+  'Détruire les deux rampants au sud, sous les yeux de Jaya',
+  'Revenir voir Jaya',
+  'Rejoindre Danitha',
+];
+function npcWants(id) { return (id === 'danitha' && (Q === 0 || Q === 4)) || (id === 'jaya' && (Q === 1 || Q === 3)); }
+function talk(id) {
+  if (id === 'danitha' && Q === 0) say([
+    ['danitha', 'Tu es tombé du ciel. Littéralement. Je t\'ai vu.'],
+    ['danitha', 'Danitha Capashen, Ordre de Bénalia. Et toi, tu es… vivant. C\'est déjà un début.'],
+    ['me', '{name}. Je viens de Tolaria Ouest. Enfin, de ce qu\'il en reste.'],
+    ['danitha', 'Alors tu as vu l\'huile. Ici aussi, elle a pris des terres entières.'],
+    ['danitha', 'Va voir Jaya, au pied de la montagne. Si tu sais faire autre chose que tomber, elle le verra tout de suite.'],
+  ], () => { Q = 1; renderObjectives(); });
+  else if (id === 'jaya' && Q === 1) say([
+    ['jaya', 'Danitha m\'envoie des chiots, maintenant ?'],
+    ['jaya', 'Montre tes mains. …Elles brillent. Bon. Une étincelle, ça se voit à trois lieues.'],
+    ['me', 'Je ne sais pas encore m\'en servir.'],
+    ['jaya', 'Personne ne sait, au début. Moi, j\'ai brûlé ma première bibliothèque. Deux, en fait.'],
+    ['jaya', 'Les deux rampants près des ruines, au sud. Grille-les. Je regarde.'],
+  ], () => { Q = 2; renderObjectives(); });
+  else if (id === 'jaya' && Q === 3) say([
+    ['jaya', 'Pas mal. Tu as hésité sur le deuxième. Avec le feu, on n\'hésite jamais.'],
+    ['jaya', 'Tiens, ma tornade. Fais-en un meilleur usage que moi à ton âge.'],
+    ['jaya', 'Et maintenant, file voir Danitha. Elle déteste attendre.'],
+  ], () => { Q = 4; drawPile.push('tornade'); shuffle(drawPile); sfx('recomp', 0.9); toast('Tornade de feu de Jaya rejoint ton deck.', 3); renderObjectives(); });
+  else if (id === 'danitha' && Q === 4) say([
+    ['danitha', 'Jaya dit que tu tiens la route. Venant d\'elle, c\'est presque un compliment.'],
+    ['danitha', 'La Plaine à l\'ouest, l\'Île à l\'est. Libère-en une et le sanctuaire du nord s\'ouvrira.'],
+    ['danitha', 'Les deux, ce serait mieux. Ce qui garde le sanctuaire se nourrit des terres malades.'],
+    ['danitha', 'Et si tu croises un chevalier en armure blanche… ne l\'approche pas seul. Il était des nôtres.'],
+  ], () => { Q = 5; renderObjectives(); });
+}
+function updateNPCs(dt) {
+  for (const id in NPCS) {
+    const n = NPCS[id], p = n.g.position, d = Math.hypot(P.pos.x - p.x, P.pos.z - p.z);
+    // look at the player when close, otherwise idle
+    const want = d < 14 ? Math.atan2(P.pos.x - p.x, P.pos.z - p.z) : n.face;
+    n.g.rotation.y = lerpAngle(n.g.rotation.y, want, dt * 3);
+    gaitState(n.st, dt, _v3.set(0, 0, 0), n.g.rotation.y, { t: time + n.id.length });
+    animHumanoid(n.r, dt, n.st);
+    const wants = npcWants(id);
+    const s = toScreen(_v2.copy(p).setY(p.y + 2.9));
+    n.mark.style.display = wants && s.vis && n.g.visible ? 'block' : 'none';
+    if (wants) { n.mark.style.transform = `translate(${s.x}px,${s.y + Math.sin(time * 3) * 4}px) translate(-50%,-100%)`; n.mark.textContent = '!'; }
+    if (wants && d < 4.5 && state === 'play' && !dlg && P.alive) talk(id);
+  }
+  // quest: the two crawlers
+  if (Q === 2 && !enemies.some(e => e.camp === 't' && (e.alive || e.jailed))) { Q = 3; renderObjectives(); toast('Jaya t\'a vu faire. Retourne la voir.', 3); }
+}
 function renderObjectives() {
   const free = LANDS.filter(l => !l.linked);
   const items = LANDS.filter(l => l.id !== 'R').map(l => [`Libérer ${l.name === 'Île' ? "l'Île" : 'la ' + l.name}`, l.linked]);
   if (!barrierUp) items.push([bossActive ? `Vaincre Aron, ruine de Bénalia` : `Affronter Aron, au nord${free.length ? ` (${free.length} terre${free.length > 1 ? 's' : ''} corrompue${free.length > 1 ? 's' : ''} le renforce${free.length > 1 ? 'nt' : ''})` : ' (affaibli)'}`, false]);
-  $('objList').innerHTML = items.map(([t, d]) => `<div class="${d ? 'done' : ''}">${t}</div>`).join('');
+  const list = Q < 5 ? [[QUEST[Q], false]] : items;
+  $('objList').innerHTML = list.map(([t, d]) => `<div class="${d ? 'done' : ''}">${t}</div>`).join('');
 }
 function reveal(title, color, ids) {
   $('revealTitle').textContent = title; $('reveal').style.setProperty('--rc', color);
@@ -2245,7 +2341,7 @@ function finishLink(L, c) {
   box.querySelectorAll('.pickc').forEach(d => d.addEventListener('click', () => {
     sfx('recomp', 0.9); const id = d.dataset.id; drawPile.push(id); shuffle(drawPile); box.classList.add('hidden');
     toast(`${CARDS[id].name} rejoint ton deck.`, 2.5);
-    if (barrierUp && LANDS.filter(l => l.linked).length >= 2) setTimeout(() => { barrierUp = false; toast('Le sanctuaire d\'huile s\'ouvre. Chaque terre encore corrompue renforce son gardien.', 5); renderObjectives(); }, 800);
+    if (barrierUp && LANDS.filter(l => l.linked).length >= 2) setTimeout(() => { barrierUp = false; renderObjectives(); placeNPC('danitha', ARENA.x + 4, ARENA.z + ARENA.r + 8); say([['danitha', 'Le sanctuaire s\'est ouvert. Je t\'attends devant, au nord.'], ['danitha', 'Chaque terre encore malade le rend plus fort. À toi de voir si tu te sens prêt.']]); }, 800);
   }, { once: true }));
 }
 
@@ -2354,6 +2450,12 @@ function startBoss() {
   bossActive = true; $('boss').classList.remove('hidden');
   bossWeak = LANDS.filter(l => !l.linked).length; boss.maxHp = boss.hp = 1000 + 400 * bossWeak;
   boss.aggro = true; boss.cd = 2.5; boss.state = 'idle'; sfx('bossrugit', 1);
+  setTimeout(() => say([
+    ['aron', 'Danitha… Tu as grandi.'],
+    ['danitha', 'Aron. Tu m\'as appris à tenir une épée. Ne m\'oblige pas à m\'en servir contre toi.'],
+    ['aron', 'L\'huile m\'a appris mieux que ça. Elle m\'a appris à ne plus avoir peur.'],
+    ['danitha', '{name}, il n\'est plus là-dedans. Aide-moi.'],
+  ]), 2600);
   toast('Aron, ruine de Bénalia. Le premier chevalier de l\'Ordre… rongé par l\'huile.', 4.5);
   cinematic(boss.pos.clone(), 3, 22, 0.18); boss.cd = 4;
   shake(0.5); flash(boss.pos.clone().setY(boss.pos.y + 6), '#a77bff', 250, 1.2, 40);
@@ -2452,7 +2554,16 @@ function onBossDead() {
   for (const e of enemies) if (e.alive && e.type !== 'boss') killEnemy(e);
   timeScale = 0.25; shake(1);
   setTimeout(() => { timeScale = 1; toast('L\'huile noire recule…', 3); }, 1400);
-  setTimeout(winSequence, 4200);
+  setTimeout(() => {
+    placeNPC('danitha', boss.pos.x + 3, boss.pos.z + 4);
+    say([
+      ['danitha', 'Laisse. C\'est à moi de le faire.'],
+      ['aron', '…Merci, petite.'],
+      ['danitha', 'Repose-toi, Aron. Bénalia se souviendra de l\'homme. Pas de ça.'],
+      ['danitha', '{name}… cette huile ne vient pas d\'ici. Elle a suivi une piste entre les mondes.'],
+      ['danitha', 'Toi seul peux la suivre. Alors vas-y. Et reviens nous dire où elle mène.'],
+    ], winSequence);
+  }, 3600);
 }
 
 // =====================================================================
@@ -2546,7 +2657,7 @@ function updatePlayer(dt) {
   if (!TOUCH) {
     plane.constant = -(P.pos.y - 0.4);
     ray.setFromCamera(mouse, camera); ray.ray.intersectPlane(plane, aim);
-    if (state === 'play' && (mouseDown)) basicAttack();
+    if (state === 'play' && mouseDown && !dlg) basicAttack();
   } else if (touchAtk) basicAttack();
   const mv = P.channel ? new V3() : moveVector();
   const speed = P.auraT > 0 ? 8.3 : 7.2;
@@ -2758,6 +2869,9 @@ function newGame() {
   P.pos.set(SPAWN.x, groundY(SPAWN.x, SPAWN.z) + 0.4, SPAWN.z); P.face = Math.PI; P.vel.set(0, 0, 0);
   resetDeck(); handKey = ''; lastManaKey = '';
   useHeroBody();
+  Q = 0; dlg = null; $('dlg').classList.add('hidden');
+  if (!NPCS.danitha) { makeNPC('danitha', SPAWN.x + 5, SPAWN.z - 7, '#f4ecd8'); makeNPC('jaya', -15, 61, '#ff9a6a', 0.97); }
+  placeNPC('danitha', SPAWN.x + 5, SPAWN.z - 7); placeNPC('jaya', -15, 61);
   $('pwSlot').innerHTML = pwCardHTML(false) + '<button id="deckBtn">Deck</button>';
   $('deckBtn').addEventListener('pointerdown', e => { e.stopPropagation(); openDeck(); });
   $('pwSlot').querySelectorAll('.ab').forEach(el => el.addEventListener('pointerdown', e => { e.stopPropagation(); [pwPlus, pwMinus3, ultimate][+el.dataset.ab](); }));
@@ -2823,7 +2937,7 @@ const CHOICE = $('choice'), DECKV = $('deckView');
 function loop(now) {
   requestAnimationFrame(loop);
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (!CHOICE.classList.contains('hidden') || !DECKV.classList.contains('hidden')) dt = 0; // overlays pause the world
+  if (!CHOICE.classList.contains('hidden') || !DECKV.classList.contains('hidden') || dlg) dt = 0; // overlays pause the world
   dt *= timeScale; time += dt;
   frames++;
   if (frames === 2) $('loading').textContent = '';
@@ -2843,6 +2957,7 @@ function loop(now) {
     } else animateMage(dt, new V3());
     updateEnemies(state === 'intro' ? 0 : dt);
     updateAllies(dt);
+    updateNPCs(dt);
     updateProjectiles(dt);
     // mana regen
     for (const c of MANA_ORDER) { const n = landsGiving(c); if (n && mana[c] < manaMax(c)) { manaT[c] += dt * n; if (manaT[c] >= MANA_REGEN) { manaT[c] = 0; mana[c]++; } } }
@@ -2884,4 +2999,4 @@ function loop(now) {
   composer.render();
 }
 requestAnimationFrame(loop);
-window.__game = { setZoom: z => { zoom = z; }, P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
+window.__game = { setZoom: z => { zoom = z; }, q: () => Q, dlg: () => !!dlg, P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
