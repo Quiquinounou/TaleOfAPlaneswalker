@@ -72,12 +72,12 @@ function pwCardHTML(big) {
 
 // ---------------- intro cinematic: painted panels, slow camera moves, captions ----------------
 const CINE = [
-  { img: 'img/cine_1.jpg', kb: 'in', d: 6.5, txt: 'Dominaria. Le plus ancien des plans, et le plus meurtri.' },
-  { img: 'img/cine_2.jpg', kb: 'left', d: 7.5, txt: 'À l\'Académie de Tolaria Ouest, tu étudiais les artefacts aux côtés de Raff Capashen, sous l\'œil de ta mentore, Rona.' },
-  { img: 'img/cine_3.jpg', kb: 'shake', d: 7, txt: 'Puis vint la nuit où la Société de Mishra frappa. Et c\'est Rona qui leur ouvrit les portes.' },
-  { img: 'img/cine_4.jpg', kb: 'out', d: 6.5, txt: 'Sous les cendres coulait une huile noire. Phyrexia n\'avait jamais quitté Dominaria.' },
-  { img: 'img/cine_5.jpg', kb: 'in', d: 7, txt: 'Au seuil de la mort, quelque chose s\'est brisé en toi… puis s\'est embrasé.', hero: true },
-  { img: 'img/cine_6.jpg', kb: 'right', d: 6.5, txt: 'Ton étincelle. Les mondes s\'ouvrent devant toi.' },
+  { img: 'img/cine_1.jpg', kb: 'in', d: 6.5, txt: 'Dominaria. Des siècles de guerres… et elle tient encore debout.' },
+  { img: 'img/cine_2.jpg', kb: 'left', d: 7.5, txt: 'Toi, tu n\'étais qu\'un élève de Tolaria Ouest. Des examens, Raff qui parlait trop… et Rona, qui ne souriait jamais.' },
+  { img: 'img/cine_3.jpg', kb: 'shake', d: 7, txt: 'Cette nuit-là, ils n\'ont même pas eu à forcer les portes. Quelqu\'un leur avait ouvert. Rona.' },
+  { img: 'img/cine_4.jpg', kb: 'out', d: 6.5, txt: 'Et sous les flammes, cette huile noire. Elle bougeait toute seule.' },
+  { img: 'img/cine_5.jpg', kb: 'in', d: 7, txt: 'Tu aurais dû mourir là. Quelque chose en toi a refusé.', hero: true },
+  { img: 'img/cine_6.jpg', kb: 'right', d: 6.5, txt: 'Ton étincelle. D\'un coup, il n\'y avait plus un monde. Il y en avait mille.' },
 ];
 let cineTimers = [];
 function playCine(onDone) {
