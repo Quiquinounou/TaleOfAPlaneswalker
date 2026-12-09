@@ -246,7 +246,19 @@ body.touch #prompt{bottom:calc(140px + env(safe-area-inset-bottom))}
 .pwc.big .pn{font-size:22px}.pwc.big .pt{font-size:15px;margin-bottom:8px}
 .pwc.big .ab{align-items:flex-start;margin-bottom:6px;cursor:default}.pwc.big .ab small{display:block;font-size:13px;color:#cdbfa8;line-height:1.2}
 #pwSlot{margin-top:10px}
-body.touch #pwSlot .pwc{width:230px}body.touch #pwSlot .ab em{font-size:12px}body.touch #pwSlot kbd{display:none}
+@media (max-height:520px){
+#creator{padding:10px 16px;align-items:flex-start}
+#creator .cw{flex-wrap:nowrap;gap:18px;align-items:flex-start}
+#creator .cl{width:auto;flex:1;gap:4px}
+#creator h2{font-size:20px;margin:0}
+#creator label{font-size:13px;margin-top:4px}
+#creator input,#creator .nmrow button,#creator .seg button{min-height:36px;font-size:16px}
+#creator .faces{gap:6px}#creator .faces button{aspect-ratio:1}
+#creator .sparks button{width:32px;height:32px}
+#creator .cr{gap:10px;flex:none}
+.pwc.big{width:240px;padding:10px;gap:10px}.pwc.big .ph{width:64px;height:84px}.pwc.big .pn{font-size:17px}.pwc.big small{display:none!important}.pwc.big .ab{margin-bottom:2px}
+}
+body.touch #pwSlot .pwc{width:200px;padding:6px;gap:8px}body.touch #pwSlot .ph{width:40px;height:54px}body.touch #pwSlot .pt{display:none}body.touch #pwSlot .pn{font-size:13px}body.touch #pwSlot .ab{min-height:20px}body.touch #pwSlot .loy{width:24px;height:24px;font-size:13px;bottom:-8px}body.touch #pwSlot .ab em{font-size:12px}body.touch #pwSlot kbd{display:none}
 </style>
 <div id="creator" class="hidden"></div>
 <div id="fade"></div>
