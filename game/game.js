@@ -6,6 +6,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 // =====================================================================
 // Base
@@ -151,7 +152,7 @@ const GLB = {};
     } catch (e) { console.warn('model', k, e); $('loading').textContent = 'Modèle ' + k + ' indisponible : ' + e.message; }
   };
   $('startBtn').disabled = true; $('loading').textContent = 'Chargement des modèles…';
-  await Promise.all([load('mage', 'models/mage.gltf.json'), load('rampant', 'models/rampant.gltf.json')]);
+  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json')]);
   $('startBtn').disabled = false;
 }
 function prepModel(gltf, targetH, byLength) {
@@ -1149,6 +1150,76 @@ function buildMage() {
   body.traverse(o => { if (o.isMesh && o.material !== eyeM && o !== face && o !== spark) o.castShadow = true; });
   return { root, body, arms, staff, gem, gemM, gemGlow, cape, capeBase, spark, sparkGlow };
 }
+// ---------------- rigged characters (Tripo mesh + auto-rig, animated in code) ----------------
+// Model space: facing +Z, up +Y, the character's left is +X. Rotations are given around those axes,
+// so the same pose code works on every rig whatever its bones' local frames.
+const AX = [new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)];
+function makeRig(gltf, height) {
+  const model = SkeletonUtils.clone(gltf.scene);
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model), k = height / (box.max.y - box.min.y);
+  const c = box.getCenter(new V3());
+  const root = new THREE.Group(), holder = new THREE.Group(); root.add(holder); holder.add(model);
+  holder.scale.setScalar(k); model.position.set(-c.x, -box.min.y, -c.z);
+  const bones = {}, rest = {}, axes = {};
+  model.traverse(o => {
+    if (o.isBone) bones[o.name] = o;
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.material) { o.material = o.material.clone(); o.material.side = THREE.FrontSide; } }
+  });
+  const q = new THREE.Quaternion();
+  for (const n in bones) {
+    const b = bones[n]; rest[n] = b.quaternion.clone();
+    b.getWorldQuaternion(q); q.invert();
+    axes[n] = AX.map(a => a.clone().applyQuaternion(q).normalize());
+  }
+  const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion();
+  // pose(name, x, y, z): rotation around the model's X, Y, Z axes on top of the rest pose
+  const pose = (n, x = 0, y = 0, z = 0) => {
+    const b = bones[n]; if (!b) return; const A = axes[n];
+    tq.setFromAxisAngle(A[0], x); tq2.setFromAxisAngle(A[1], y); tq.multiply(tq2); tq2.setFromAxisAngle(A[2], z); tq.multiply(tq2);
+    b.quaternion.copy(rest[n]).multiply(tq);
+  };
+  return { root, holder, model, bones, pose, ph: 0, k };
+}
+// walk / idle / cast / dash for a humanoid rig. st: { speed 0..1, cast 0..1, dash 0..1, t }
+function animHumanoid(r, dt, st) {
+  const sp = st.speed, s = Math.sin(r.ph), c = Math.cos(r.ph);
+  r.ph += dt * (2.2 + sp * 8.5);
+  const breathe = Math.sin(st.t * 1.7) * 0.025 * (1 - sp);
+  const lean = 0.08 * sp + 0.38 * st.dash;
+  r.pose('Hips', 0, s * 0.1 * sp, 0);
+  r.pose('Spine', lean * 0.5 + breathe, -s * 0.12 * sp - st.cast * 0.25, 0);
+  r.pose('Spine01', lean * 0.3 + breathe, st.cast * 0.1, 0);
+  r.pose('Spine02', lean * 0.2, 0, 0);
+  r.pose('neck', -lean * 0.4, 0, 0); r.pose('Head', -lean * 0.3, st.cast * 0.15, 0);
+  // legs: forward swing = negative X
+  const L = 0.5 * sp, kneeL = Math.max(0, -s), kneeR = Math.max(0, s);
+  r.pose('LeftUpLeg', -s * L - 0.1 * st.dash, 0, 0); r.pose('RightUpLeg', s * L - 0.1 * st.dash, 0, 0);
+  r.pose('LeftLeg', (0.12 + kneeL * 0.95) * sp, 0, 0); r.pose('RightLeg', (0.12 + kneeR * 0.95) * sp, 0, 0);
+  r.pose('LeftFoot', -kneeL * 0.3 * sp, 0, 0); r.pose('RightFoot', -kneeR * 0.3 * sp, 0, 0);
+  // arms swing opposite to the legs, bring the A-pose arms a bit closer to the body
+  const A = 0.5 * sp, sway = Math.sin(st.t * 1.3) * 0.04 * (1 - sp);
+  r.pose('LeftArm', s * A + 0.55 * st.dash - 0.45 * st.cast, 0, -0.18 + sway);
+  r.pose('LeftForeArm', -0.25 - 0.2 * sp - 0.6 * st.cast, 0, 0);
+  r.pose('RightArm', (-s * A + 0.55 * st.dash) * (1 - st.cast) - 1.35 * st.cast, -0.25 * st.cast, 0.18 - sway + 0.25 * st.cast);
+  r.pose('RightForeArm', -0.25 - 0.2 * sp + 0.15 * st.cast, 0, 0);
+  r.holder.position.y = Math.abs(c) * 0.06 * sp;
+}
+function buildHero(gltf) {
+  const H = 2.3, r = makeRig(gltf, H);
+  r.model.traverse(o => { if (o.isMesh && o.material.map) { o.material.emissive = new THREE.Color('#ffffff'); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.22; } });
+  const root = r.root, body = new THREE.Group();
+  root.remove(r.holder); root.add(body); body.add(r.holder);
+  const hand = new THREE.Object3D(); r.bones.RightHand.add(hand); hand.position.set(0, 9, 3); // bone units (Armature is scaled 1/100)
+  const gemM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff1c2').multiplyScalar(4) });
+  const gem = new THREE.Mesh(new THREE.SphereGeometry(0.06 / r.k / 0.01, 10, 8), gemM); hand.add(gem);
+  const gemGlow = glowSprite('#fff1c2', 0.9 / r.k / 0.01, 0.8); hand.add(gemGlow);
+  const handL = new THREE.Object3D(); r.bones.LeftHand.add(handL); handL.position.set(0, 9, 3);
+  const glowL = glowSprite('#fff1c2', 0.55 / r.k / 0.01, 0.5); handL.add(glowL);
+  const spark = new THREE.Object3D(); spark.position.set(0, 0.68 * H, 0.2); body.add(spark);
+  const sparkGlow = glowSprite('#ffe2a8', 0.7, 0.55); spark.add(sparkGlow);
+  return { rig: r, glb: true, root, body, gem: hand, gemM, gemGlow, glowL, spark, sparkGlow };
+}
 function buildMageGLB(gltf) {
   // single textured mesh -> skinned mesh with 2 shoulder bones (arms raised in A-pose)
   let src = null; gltf.scene.updateMatrixWorld(true); gltf.scene.traverse(o => { if (o.isMesh && !src) src = o; });
@@ -1186,8 +1257,11 @@ function buildMageGLB(gltf) {
   const sparkGlow = glowSprite('#ffe2a8', 0.9, 0.7); spark.add(sparkGlow);
   return { glb: true, root, body, bR, bL, gem: hand, gemM, gemGlow, glowL, spark, sparkGlow };
 }
-const mage = GLB.mage ? buildMageGLB(GLB.mage) : (() => { const m = buildMage(); m.body.scale.setScalar(1.12); return m; })();
+const HEROES = { F: GLB.heroF ? buildHero(GLB.heroF) : null, H: GLB.heroH ? buildHero(GLB.heroH) : null };
+const MAGE_OLD = GLB.mage ? buildMageGLB(GLB.mage) : (() => { const m = buildMage(); m.body.scale.setScalar(1.12); return m; })();
+let mage = HEROES[hero.sex] || HEROES.F || MAGE_OLD;
 scene.add(mage.root);
+function useHeroBody() { const m = HEROES[hero.sex] || HEROES.F || MAGE_OLD; if (m === mage) return; scene.remove(mage.root); mage = m; scene.add(mage.root); }
 
 const P = {
   pos: new V3(SPAWN.x, 0, SPAWN.z), vel: new V3(), face: Math.PI, hp: 120, maxHp: 120,
@@ -1402,6 +1476,15 @@ function buildCrawler() {
   return { g, body, legs };
 }
 function buildPreacher() {
+  if (GLB.precheur) {
+    const r = makeRig(GLB.precheur, 2.35);
+    const g = new THREE.Group(), body = new THREE.Group(); g.add(body); r.root.remove(r.holder); body.add(r.holder);
+    const halo = new THREE.Group(); halo.position.set(0, 2.15, -0.25); body.add(halo);
+    for (let i = 0; i < 9; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.5, 5), M.bone); const a = i / 9 * Math.PI * 2; sp.position.set(Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0); sp.rotation.z = a - Math.PI / 2; halo.add(sp); }
+    const arms = [new THREE.Object3D(), new THREE.Object3D()]; // driven by the AI, copied onto the bones
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color('#b388ff').multiplyScalar(3) })); orb.position.set(0, 1.45, 0.65); orb.scale.setScalar(0.01); body.add(orb);
+    return { g, body, halo, arms, orb, rig: r, st: { speed: 0, cast: 0, dash: 0, t: 0 }, lastPos: new V3() };
+  }
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const pts = [[0, 0], [0.5, 0.05], [0.42, 0.6], [0.3, 1.4], [0.36, 1.8], [0.22, 2.0], [0, 2.05]].map(p => new THREE.Vector2(p[0], p[1]));
   const robe = new THREE.Mesh(new THREE.LatheGeometry(pts, 18), M.oil); body.add(robe);
@@ -1416,6 +1499,17 @@ function buildPreacher() {
   return { g, body, halo, arms, orb };
 }
 function buildBoss() {
+  if (GLB.aron) {
+    const r = makeRig(GLB.aron, 5.4);
+    const g = new THREE.Group(), body = new THREE.Group(); g.add(body); r.root.remove(r.holder); body.add(r.holder);
+    const core = new THREE.Object3D(); r.bones.Spine02.add(core); core.position.set(0, 10, 18); // phyrexian heart, through the breastplate
+    const coreGlow = glowSprite('#ff3a4a', 2.2 / r.k / 0.01, 0.8); core.add(coreGlow);
+    const eyes = glowSprite('#ff2a2a', 0.9 / r.k / 0.01, 0.9); r.bones.Head.add(eyes); eyes.position.set(0, 12, 14);
+    const crown = new THREE.Object3D();
+    const arms = [{ sh: new THREE.Object3D(), el: new THREE.Object3D(), s: -1 }, { sh: new THREE.Object3D(), el: new THREE.Object3D(), s: 1 }];
+    arms.forEach(a => { a.sh.rotation.z = 0.15 * a.s; a.el.rotation.x = -0.4; });
+    return { g, body, arms, core, coreGlow, crown, rig: r, st: { speed: 0, cast: 0, dash: 0, t: 0 } };
+  }
   const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
   const skirtPts = [[0, 3.4], [1.0, 3.3], [1.4, 2.4], [1.9, 1.0], [2.3, 0.1], [2.0, 0.0], [0, 0]].map(p => new THREE.Vector2(p[0], p[1]));
   const skirt = new THREE.Mesh(new THREE.LatheGeometry(skirtPts.reverse(), 32), M.oil); body.add(skirt);
@@ -1994,7 +2088,7 @@ function toast(msg, dur = 3.6) {
 function renderObjectives() {
   const free = LANDS.filter(l => !l.linked);
   const items = LANDS.filter(l => l.id !== 'R').map(l => [`Libérer ${l.name === 'Île' ? "l'Île" : 'la ' + l.name}`, l.linked]);
-  if (!barrierUp) items.push([bossActive ? `Vaincre l'Exarque Sans-Visage` : `Affronter l'Exarque, au nord${free.length ? ` (${free.length} terre${free.length > 1 ? 's' : ''} corrompue${free.length > 1 ? 's' : ''} le renforce${free.length > 1 ? 'nt' : ''})` : ' (affaibli)'}`, false]);
+  if (!barrierUp) items.push([bossActive ? `Vaincre Aron, ruine de Bénalia` : `Affronter Aron, au nord${free.length ? ` (${free.length} terre${free.length > 1 ? 's' : ''} corrompue${free.length > 1 ? 's' : ''} le renforce${free.length > 1 ? 'nt' : ''})` : ' (affaibli)'}`, false]);
   $('objList').innerHTML = items.map(([t, d]) => `<div class="${d ? 'done' : ''}">${t}</div>`).join('');
 }
 function reveal(title, color, ids) {
@@ -2108,6 +2202,12 @@ function updateEnemies(dt) {
       if (e.state !== 'windup' && e.state !== 'lunge') { e.body.position.y = Math.abs(Math.sin(e.ph * 2)) * (e.legs.length ? 0.08 : 0.06); if (!e.legs.length) { const k = Math.min(1, sp / 3 + 0.1); e.body.rotation.z = Math.sin(e.ph * 2) * 0.06 * k; e.body.rotation.x = Math.sin(e.ph * 4) * 0.025 * k; } }
     } else if (e.type === 'preacher') {
       e.halo.rotation.z += dt * 0.8;
+      if (e.rig) {
+        const v = Math.hypot(e.pos.x - e.lastPos.x, e.pos.z - e.lastPos.z) / Math.max(dt, 1e-3); e.lastPos.copy(e.pos);
+        e.st.speed = lerp(e.st.speed, Math.min(1, v / 5) * 0.6, dt * 6); e.st.t = e.t;
+        animHumanoid(e.rig, dt, e.st);
+        const ra = e.arms[0].rotation.x; if (ra) { e.rig.pose('LeftArm', ra, 0, -0.1); e.rig.pose('RightArm', ra, 0, 0.1); e.rig.pose('LeftForeArm', ra * 0.4, 0, 0); e.rig.pose('RightForeArm', ra * 0.4, 0, 0); }
+      }
       if (e.state === 'windup') {
         e.wt -= dt * spd; const k = 1 - e.wt / 0.85; e.orb.scale.setScalar(0.2 + k * 1.1); e.arms.forEach((a, j) => a.rotation.x = -k * 1.3);
         if (Math.random() < 0.5) FX.emit(e.orb.getWorldPosition(_v2), _v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), '#b388ff', 0.25, 0.3);
@@ -2126,7 +2226,7 @@ function updateEnemies(dt) {
         else move.set(-toP.z, 0, toP.x).normalize().multiplyScalar(Math.sin(e.t * 0.7) * 2.2 * spd);
         if (e.cd <= 0 && dist < 20) { e.state = 'windup'; e.wt = 0.85; }
       }
-      e.body.position.y = 0.5 + Math.sin(e.t * 2) * 0.15;
+      e.body.position.y = e.rig ? 0.12 + Math.sin(e.t * 2) * 0.08 : 0.5 + Math.sin(e.t * 2) * 0.15;
       if (Math.random() < 0.15) SMOKE.emit(e.pos.clone().setY(e.pos.y + 0.6), _v2.set(0, -1, 0), '#120e18', 0.35, 0.8, { grav: 3 });
     }
     // separation
@@ -2158,7 +2258,7 @@ function startBoss() {
   bossActive = true; $('boss').classList.remove('hidden');
   bossWeak = LANDS.filter(l => !l.linked).length; boss.maxHp = boss.hp = 1000 + 400 * bossWeak;
   boss.aggro = true; boss.cd = 2.5; boss.state = 'idle';
-  toast('L\'Exarque Sans-Visage s\'éveille dans l\'huile.', 4);
+  toast('Aron, ruine de Bénalia. Le premier chevalier de l\'Ordre… rongé par l\'huile.', 4.5);
   cinematic(boss.pos.clone(), 3, 22, 0.18); boss.cd = 4;
   shake(0.5); flash(boss.pos.clone().setY(boss.pos.y + 6), '#a77bff', 250, 1.2, 40);
   spawnEnemy('preacher', ARENA.x - 9, ARENA.z + 4, 'a').aggro = true;
@@ -2174,7 +2274,7 @@ function updateBoss(e, dt, dist, spd) {
   const idleArms = () => { for (const a of e.arms) { a.sh.rotation.x = lerp(a.sh.rotation.x, Math.sin(time * 1.3 + a.s) * 0.15, dt * 4); a.el.rotation.x = lerp(a.el.rotation.x, -0.4, dt * 4); } };
   if (!bossActive) { idleArms(); e.body.position.y = 0.6 + Math.sin(time) * 0.2; return; }
   $('bossBar').firstChild.style.transform = `scaleX(${Math.max(0, e.hp / e.maxHp)})`;
-  if (!bossPhase2 && e.hp < e.maxHp * 0.5) { bossPhase2 = true; toast('L\'huile bout. L\'Exarque devient furieux.'); flash(e.pos.clone().setY(6), '#ff3a4a', 260, 1, 40); shake(0.5); }
+  if (!bossPhase2 && e.hp < e.maxHp * 0.5) { bossPhase2 = true; toast('Aron arrache son heaume. Il n\'y a plus rien d\'humain dessous.'); flash(e.pos.clone().setY(6), '#ff3a4a', 260, 1, 40); shake(0.5); }
   if (bossWeak >= 2 && (bossSummons === 0 && e.hp < e.maxHp * 0.7 || bossSummons === 1 && e.hp < e.maxHp * 0.35)) {
     bossSummons++;
     for (let k = 0; k < 3; k++) { const a = k / 3 * 6.28; const c = spawnEnemy('crawler', e.pos.x + Math.cos(a) * 5, e.pos.z + Math.sin(a) * 5, 'a'); c.aggro = true; burst(c.pos.clone().setY(c.pos.y + 1), '#120e18', 30, 6, 1, 1, { smoke: true }); }
@@ -2231,7 +2331,14 @@ function updateBoss(e, dt, dist, spd) {
   } else if (e.state === 'recover') { e.wt -= dt; idleArms(); if (e.wt <= 0) e.state = 'idle'; }
   // stay in arena
   const da = Math.hypot(e.pos.x - ARENA.x, e.pos.z - ARENA.z); if (da > ARENA.r - 4) { e.pos.x = ARENA.x + (e.pos.x - ARENA.x) / da * (ARENA.r - 4); e.pos.z = ARENA.z + (e.pos.z - ARENA.z) / da * (ARENA.r - 4); }
-  e.pos.y = 2.6; e.body.position.y = 0.5 + Math.sin(time * 1.2) * 0.2;
+  if (e.rig) {
+    e.pos.y = groundY(e.pos.x, e.pos.z); e.body.position.y = 0;
+    const r = e.rig, [Ra, La] = e.arms;
+    e.st.t = time; e.st.speed = lerp(e.st.speed, e.state === 'idle' && bossActive ? 0.35 : 0, dt * 4); e.st.cast = 0; e.st.dash = 0;
+    animHumanoid(r, dt, e.st);
+    for (const [a, side] of [[Ra, 'Right'], [La, 'Left']]) { r.pose(side + 'Arm', a.sh.rotation.x, 0, a.sh.rotation.z - 0.15 * a.s - 0.12 * a.s); r.pose(side + 'ForeArm', a.el.rotation.x + 0.15, 0, 0); }
+    r.pose('Spine', e.state === 'slam' ? -0.25 : e.state === 'wave' ? 0.15 : 0, 0, 0);
+  } else { e.pos.y = 2.6; e.body.position.y = 0.5 + Math.sin(time * 1.2) * 0.2; }
   e.g.position.copy(e.pos);
   e.g.scale.setScalar(1.15 * (1 + (e.flashT > 0 ? 0.03 : 0)));
   // leash
@@ -2374,6 +2481,23 @@ let capeT = 0;
 function animateMage(dt, mv) {
   const m = mage;
   m.root.position.copy(P.pos);
+  if (m.rig) {
+    m.root.position.y -= 0.4; // P.pos floats 0.4 above the ground
+    m.root.rotation.y = lerpAngle(m.root.rotation.y, P.face, dt * 12);
+    const sp = Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7.2);
+    m.st = m.st || { speed: 0, cast: 0, dash: 0 };
+    m.st.speed = lerp(m.st.speed, sp, dt * 10); m.st.cast = lerp(m.st.cast, P.cast > 0 ? 1 : 0, dt * (P.cast > 0 ? 22 : 7)); m.st.dash = lerp(m.st.dash, P.dashT > 0 ? 1 : 0, dt * 18); m.st.t = time;
+    animHumanoid(m.rig, dt, m.st);
+    if (P.hover > 0) m.root.position.y += P.hover * 0.5;
+    const target = P.cast > 0 ? P.castCol : tmpC.set(hero.spark);
+    m.gemM.color.lerp(_c1.copy(target).multiplyScalar(4), dt * 10);
+    m.gemGlow.material.color.copy(target); m.gemGlow.material.opacity = P.cast > 0 ? 0.95 : 0.55;
+    m.glowL.material.color.copy(target); m.glowL.material.opacity = P.cast > 0 ? 0.7 : 0.2;
+    m.sparkGlow.scale.setScalar(0.7 + Math.sin(time * 3) * 0.12 + (P.shield > 0 ? 0.6 : 0));
+    if (Math.random() < 0.2) FX.emit(P.pos.clone().add(_v.set(rnd(-0.6, 0.6), rnd(0.3, 1.8), rnd(-0.6, 0.6))), _v2.set(0, 0.6, 0), pick(LANDS.filter(l => l.linked).map(l => COL[l.id])), 0.1, 1.2, { drag: 0.5 });
+    m.root.visible = P.inv <= 0 || P.dashT <= 0 || Math.floor(time * 40) % 2 === 0;
+    return;
+  }
   m.root.position.y += Math.sin(time * 2.2) * 0.08;
   m.root.rotation.y = lerpAngle(m.root.rotation.y, P.face, dt * 12);
   // lean with velocity (local)
@@ -2526,6 +2650,7 @@ function newGame() {
   Object.assign(P, { hp: P.maxHp, alive: true, loyalty: 3, plusCd: 0, shield: 0, inv: 0, respawn: { x: SPAWN.x, z: SPAWN.z } });
   P.pos.set(SPAWN.x, groundY(SPAWN.x, SPAWN.z) + 0.4, SPAWN.z); P.face = Math.PI; P.vel.set(0, 0, 0);
   resetDeck(); handKey = ''; lastManaKey = '';
+  useHeroBody();
   $('pwSlot').innerHTML = pwCardHTML(false) + '<button id="deckBtn">Deck</button>';
   $('deckBtn').addEventListener('pointerdown', e => { e.stopPropagation(); openDeck(); });
   $('pwSlot').querySelectorAll('.ab').forEach(el => el.addEventListener('pointerdown', e => { e.stopPropagation(); [pwPlus, pwMinus3, ultimate][+el.dataset.ab](); }));
@@ -2650,4 +2775,4 @@ function loop(now) {
   composer.render();
 }
 requestAnimationFrame(loop);
-window.__game = { P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
+window.__game = { setZoom: z => { zoom = z; }, P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
