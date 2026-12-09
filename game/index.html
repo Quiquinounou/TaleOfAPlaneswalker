@@ -41,6 +41,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
     <div class="sub">Chroniques du Multivers · Plan I : Dominaria</div>
     <p class="lore">Ton étincelle vient de s'éveiller. Ce plan saigne d'une huile noire qui ne vient pas d'ici. Lie ses terres, apprends ses sorts, et purge le sanctuaire.</p>
     <button class="btn" id="startBtn">Éveiller l'étincelle</button>
+    <button class="linkb" id="cineBtn">Voir l'introduction</button>
     <div id="loading">Préparation du plan…</div>
     <div class="ctrl" id="ctrlHint"></div>
   </div>
@@ -285,6 +286,37 @@ body.touch #pwSlot .pwc{width:200px;padding:6px;gap:8px}body.touch #pwSlot .ph{w
 body.touch .ench{width:200px}body.touch .ench .eb,body.touch .ench .ch{margin:1px 0}
 </style>
 <div id="deckView" class="hidden"></div>
+
+<style>
+.linkb{display:block;margin:12px 0 0 auto;background:none;border:0;color:#e9dcc6;font:italic 600 18px "Cormorant Garamond",serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer;min-height:36px;text-shadow:0 1px 6px #000}
+#cine{position:fixed;inset:0;z-index:60;background:#000;overflow:hidden;transition:opacity .9s}
+#cine.out{opacity:0;pointer-events:none}
+#cine .stage{position:absolute;inset:0}
+#cine .shot{position:absolute;inset:-4%;background:center/cover no-repeat;animation-name:var(--kb),fadein;animation-timing-function:linear,ease;animation-fill-mode:both}
+#cine .kb-in{--kb:kbIn}#cine .kb-out{--kb:kbOut}#cine .kb-left{--kb:kbLeft}#cine .kb-right{--kb:kbRight}#cine .kb-shake{--kb:kbShake}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+@keyframes kbIn{from{transform:scale(1)}to{transform:scale(1.13)}}
+@keyframes kbOut{from{transform:scale(1.15)}to{transform:scale(1.01)}}
+@keyframes kbLeft{from{transform:scale(1.1) translateX(3%)}to{transform:scale(1.1) translateX(-3%)}}
+@keyframes kbRight{from{transform:scale(1.1) translateX(-3%)}to{transform:scale(1.1) translateX(3%)}}
+@keyframes kbShake{0%{transform:scale(1.08)}10%{transform:scale(1.09) translate(.4%,-.3%)}20%{transform:scale(1.1) translate(-.4%,.3%)}30%{transform:scale(1.11) translate(.3%,.2%)}100%{transform:scale(1.16)}}
+#cine::before,#cine::after{content:"";position:absolute;left:0;right:0;height:9vh;background:#000;z-index:2}
+#cine::before{top:0}#cine::after{bottom:0}
+#cine .stage::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 50%,rgba(0,0,0,.6)),linear-gradient(0deg,rgba(0,0,0,.65),transparent 40%)}
+#cine .cap{position:absolute;left:50%;bottom:calc(9vh + 22px);transform:translateX(-50%);z-index:3;width:min(900px,88vw);text-align:center;font:italic 600 clamp(19px,2.4vw,30px)/1.35 "Cormorant Garamond",serif;color:#f6ead6;text-shadow:0 2px 12px #000,0 0 30px rgba(0,0,0,.8);opacity:0;transition:opacity .9s}
+#cine .cap.on{opacity:1}
+#cine .skip{position:absolute;right:calc(20px + env(safe-area-inset-right));top:calc(9vh + 14px);z-index:4;min-height:40px;padding:0 16px;border-radius:20px;border:0;cursor:pointer;background:rgba(0,0,0,.45);color:#e6d8c0;font:700 14px Cinzel,serif;box-shadow:0 0 0 1px rgba(255,255,255,.3) inset}
+#cine .heroP{position:absolute;left:74%;top:42%;width:clamp(90px,13vw,170px);aspect-ratio:3/4;transform:translate(-50%,-50%);border-radius:50% / 40%;overflow:hidden;box-shadow:0 0 0 3px var(--sc),0 0 60px 20px var(--sc);animation:heroIn 5s 1.5s ease both}
+#cine .heroP img{width:100%;height:100%;object-fit:cover;filter:saturate(.9)}
+@keyframes heroIn{0%{opacity:0;filter:brightness(.2)}40%{opacity:.9;filter:brightness(.7)}75%{filter:brightness(1.4)}100%{opacity:1;filter:brightness(1.1)}}
+#cine .tcard{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle,#15121f,#000 70%);animation:fadein 1.2s both}
+#cine .tcard .sp{width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 30px 12px var(--sc),0 0 120px 40px var(--sc);margin-bottom:34px;animation:spk 2s ease-in-out infinite alternate}
+@keyframes spk{to{transform:scale(1.5)}}
+#cine .tcard .n{font:700 clamp(40px,7vw,88px) Cinzel,serif;color:#fff6e6;letter-spacing:.05em;text-shadow:0 0 40px var(--sc)}
+#cine .tcard .r{font:italic 600 clamp(20px,2.6vw,30px) "Cormorant Garamond",serif;color:#e6d8c0;margin-top:4px}
+#cine .tcard .t{font:700 14px Cinzel,serif;color:#9a8f80;margin-top:40px;letter-spacing:.12em}
+</style>
+<div id="cine" class="hidden"></div>
 <div id="fade"></div>
 
 <script type="importmap">

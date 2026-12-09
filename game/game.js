@@ -70,6 +70,50 @@ function pwCardHTML(big) {
     ${PW_ABIL.map((a, i) => `<div class="ab" data-ab="${i}"><b>${a.k}</b><span><em>${a.name}</em>${big ? `<small>${a.txt}</small>` : ''}</span>${big ? '' : `<kbd>${a.key}</kbd><i class="cd"></i>`}</div>`).join('')}</div></div>`;
 }
 
+// ---------------- intro cinematic: painted panels, slow camera moves, captions ----------------
+const CINE = [
+  { img: 'img/cine_1.jpg', kb: 'in', d: 6.5, txt: 'Dominaria. Le plus ancien des plans, et le plus meurtri.' },
+  { img: 'img/cine_2.jpg', kb: 'left', d: 7.5, txt: 'À l\'Académie de Tolaria Ouest, tu étudiais les artefacts aux côtés de Raff Capashen, sous l\'œil de ta mentore, Rona.' },
+  { img: 'img/cine_3.jpg', kb: 'shake', d: 7, txt: 'Puis vint la nuit où la Société de Mishra frappa. Et c\'est Rona qui leur ouvrit les portes.' },
+  { img: 'img/cine_4.jpg', kb: 'out', d: 6.5, txt: 'Sous les cendres coulait une huile noire. Phyrexia n\'avait jamais quitté Dominaria.' },
+  { img: 'img/cine_5.jpg', kb: 'in', d: 7, txt: 'Au seuil de la mort, quelque chose s\'est brisé en toi… puis s\'est embrasé.', hero: true },
+  { img: 'img/cine_6.jpg', kb: 'right', d: 6.5, txt: 'Ton étincelle. Les mondes s\'ouvrent devant toi.' },
+];
+let cineTimers = [];
+function playCine(onDone) {
+  const box = $('cine'); box.innerHTML = ''; box.classList.remove('hidden');
+  const stage = document.createElement('div'); stage.className = 'stage'; box.appendChild(stage);
+  const cap = document.createElement('div'); cap.className = 'cap'; box.appendChild(cap);
+  const skip = document.createElement('button'); skip.className = 'skip'; skip.textContent = 'Passer ▸'; box.appendChild(skip);
+  let done = false;
+  const finish = () => {
+    if (done) return; done = true; cineTimers.forEach(clearTimeout); cineTimers = [];
+    removeEventListener('keydown', onKey);
+    try { localStorage.setItem('tap_cine', '1'); } catch (e) {}
+    box.classList.add('out'); setTimeout(() => { box.classList.add('hidden'); box.classList.remove('out'); box.innerHTML = ''; }, 900);
+    onDone && onDone();
+  };
+  const onKey = e => { if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); finish(); } };
+  addEventListener('keydown', onKey); skip.onclick = finish;
+  let t = 0.3;
+  CINE.forEach((sh, i) => {
+    cineTimers.push(setTimeout(() => {
+      const d = document.createElement('div'); d.className = 'shot kb-' + sh.kb; d.style.backgroundImage = `url(${sh.img})`; d.style.animationDuration = `${sh.d + 1.2}s, 1.1s`;
+      if (sh.hero) d.innerHTML = `<div class="heroP" style="--sc:${hero.spark}"><img src="${heroPortrait()}" alt=""></div>`;
+      stage.appendChild(d); while (stage.children.length > 2) stage.firstChild.remove();
+      cap.classList.remove('on'); setTimeout(() => { cap.textContent = sh.txt; cap.classList.add('on'); }, 450);
+    }, t * 1000));
+    t += sh.d;
+  });
+  cineTimers.push(setTimeout(() => {
+    cap.classList.remove('on');
+    const tc = document.createElement('div'); tc.className = 'tcard'; tc.style.setProperty('--sc', hero.spark);
+    tc.innerHTML = `<div class="sp"></div><div class="n">${(hero.name || 'Planeswalker').replace(/</g, '')}</div><div class="r">Planeswalker</div><div class="t">Tale of a Planeswalker · Plan I : Dominaria</div>`;
+    box.appendChild(tc);
+  }, t * 1000));
+  cineTimers.push(setTimeout(finish, (t + 4.6) * 1000));
+}
+
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.25 : 1.75));
@@ -2532,7 +2576,9 @@ function winSequence() {
     document.body.classList.remove('playing');
   }, 2600);
 }
-$('startBtn').addEventListener('click', () => openCreator(() => { newGame(); intro(); }));
+const cineSeen = () => { try { return localStorage.getItem('tap_cine') === '1'; } catch (e) { return false; } };
+$('startBtn').addEventListener('click', () => openCreator(() => { newGame(); if (cineSeen()) intro(); else playCine(intro); }));
+$('cineBtn').addEventListener('click', () => { if (!hero.name) hero.name = 'Planeswalker'; playCine(null); });
 $('againBtn').addEventListener('click', () => { $('end').classList.add('hidden'); P.hover = 0; newGame(); intro(); });
 
 // =====================================================================
