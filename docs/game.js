@@ -119,7 +119,7 @@ function playCine(onDone) {
 const AUD = (() => {
   let ctx = null, master, sfxBus, musBus; const buf = {}, last = {};
   // only the sounds Quentin validated are shipped (snd/); the others stay silent until validated
-  const SFX = ['dragon', 'soin', 'corail', 'pioche', 'bouclier', 'enchant', 'tp', 'recomp', 'precheur', 'rampant'];
+  const SFX = ['trait', 'frappe', 'tornade', 'dragon', 'sacre', 'charge', 'soin', 'corail', 'pioche', 'bouclier', 'enchant', 'saga', 'tp', 'ultime', 'esquive', 'touche', 'mort', 'blesse', 'lien', 'recomp', 'bossrugit', 'bosscoup', 'precheur', 'rampant'];
   const vol = (() => { try { const v = JSON.parse(localStorage.getItem('tap_vol')); if (v) return v; } catch (e) {} return { mus: 0.55, sfx: 0.8 }; })();
   const tracks = {}; let curTrack = null;
   function init() {
