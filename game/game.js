@@ -115,6 +115,53 @@ function playCine(onDone) {
   cineTimers.push(setTimeout(finish, (t + 4.6) * 1000));
 }
 
+// ---------------- sound: WebAudio effects + streamed music (validated by Quentin, credits in the README) ----------------
+const AUD = (() => {
+  let ctx = null, master, sfxBus, musBus; const buf = {}, last = {};
+  // only the sounds Quentin validated are shipped (snd/); the others stay silent until validated
+  const SFX = ['dragon', 'soin', 'corail', 'pioche', 'bouclier', 'enchant', 'tp', 'recomp', 'precheur', 'rampant'];
+  const vol = (() => { try { const v = JSON.parse(localStorage.getItem('tap_vol')); if (v) return v; } catch (e) {} return { mus: 0.55, sfx: 0.8 }; })();
+  const tracks = {}; let curTrack = null;
+  function init() {
+    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    ctx = new AC(); master = ctx.createGain(); master.connect(ctx.destination);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
+    musBus = ctx.createGain(); musBus.gain.value = vol.mus; musBus.connect(master);
+    for (const n of SFX) fetch('snd/' + n + '.mp3').then(r => r.ok ? r.arrayBuffer() : null).then(a => a && ctx.decodeAudioData(a)).then(b => { if (b) buf[n] = b; }).catch(() => {});
+    for (const n of ['titre', 'explo', 'sombre', 'boss']) {
+      const el = new Audio('mus/' + n + '.mp3'); el.loop = true; el.preload = n === 'titre' ? 'auto' : 'none'; el.crossOrigin = 'anonymous';
+      const src = ctx.createMediaElementSource(el), g = ctx.createGain(); g.gain.value = 0; src.connect(g); g.connect(musBus);
+      tracks[n] = { el, g };
+    }
+    if (wanted) music(wanted);
+  }
+  let wanted = null;
+  function music(n) {
+    wanted = n; if (!ctx || curTrack === n) return;
+    const t = ctx.currentTime;
+    for (const k in tracks) {
+      const T = tracks[k]; T.g.gain.cancelScheduledValues(t); T.g.gain.setValueAtTime(T.g.gain.value, t);
+      if (k === n) { if (T.el.paused) { T.el.play().catch(() => {}); } T.g.gain.linearRampToValueAtTime(1, t + 2.5); }
+      else { T.g.gain.linearRampToValueAtTime(0, t + 2.5); setTimeout(() => { if (curTrack !== k && !T.el.paused) T.el.pause(); }, 2700); }
+    }
+    curTrack = n;
+  }
+  // play(name, volume, world position or null, min gap between two plays in s)
+  function play(n, v = 1, pos = null, gap = 0.05) {
+    if (!ctx || !buf[n]) return;
+    const now = ctx.currentTime; if (last[n] && now - last[n] < gap) return; last[n] = now;
+    let g = v;
+    if (pos && typeof P !== 'undefined') { const d = Math.hypot(pos.x - P.pos.x, pos.z - P.pos.z); g *= Math.max(0, 1 - d / 45); if (g < 0.02) return; }
+    const s = ctx.createBufferSource(); s.buffer = buf[n]; s.playbackRate.value = 0.94 + Math.random() * 0.12;
+    const gn = ctx.createGain(); gn.gain.value = g; s.connect(gn); gn.connect(sfxBus); s.start();
+  }
+  function setVol(k, v) { vol[k] = v; try { localStorage.setItem('tap_vol', JSON.stringify(vol)); } catch (e) {} if (k === 'mus' && musBus) musBus.gain.value = v; if (k === 'sfx' && sfxBus) sfxBus.gain.value = v; }
+  ['pointerdown', 'keydown', 'touchend'].forEach(ev => addEventListener(ev, init, { passive: true }));
+  return { init, music, play, setVol, vol };
+})();
+const sfx = AUD.play;
+
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, LOW ? 1.25 : 1.75));
@@ -1616,7 +1663,7 @@ function damageEnemy(e, dmg, color = '#ffffff', knock = null) {
   if (e.type === 'boss' && !bossActive) return;
   if (P.buffT > 0) dmg = Math.round(dmg * 1.6);
   if (P.auraT > 0) dmg = Math.round(dmg * 1.5);
-  e.hp -= dmg; e.flashT = 0.12; e.aggro = true;
+  e.hp -= dmg; e.flashT = 0.12; e.aggro = true; sfx('touche', 0.4, e.pos, 0.07);
   if (e.camp) for (const o of enemies) if (o.camp === e.camp && o.alive) o.aggro = true;
   if (knock && e.type !== 'boss') e.kb.add(knock);
   if (color !== '#fffff0') P.loyalty = Math.min(10, P.loyalty + dmg / 90); // planeswalker abilities don't refill loyalty
@@ -1624,7 +1671,7 @@ function damageEnemy(e, dmg, color = '#ffffff', knock = null) {
   if (e.hp <= 0) killEnemy(e);
 }
 function killEnemy(e) {
-  e.alive = false; e.dying = 1;
+  e.alive = false; e.dying = 1; sfx('mort', e.type === 'boss' ? 1 : 0.6, e.pos);
   const p = e.pos.clone(); p.y += e.type === 'boss' ? 4 : 1;
   burst(p, '#140f1c', e.type === 'boss' ? 160 : 40, 8, 0.9, 1.4, { smoke: true, grav: 6, up: 0 });
   burst(p, '#c9a8ff', e.type === 'boss' ? 120 : 24, 9, 0.35, 0.9, { grav: 4 });
@@ -1637,7 +1684,7 @@ function killEnemy(e) {
 function damagePlayer(dmg, src) {
   if (!P.alive || P.inv > 0 || state !== 'play') return;
   if (P.shield > 0) { dmg *= 0.2; ringBurst(P.pos.clone().setY(P.pos.y + 1.2), '#7cc8ff', 14, 5, 0.3, 0.4); }
-  P.hp -= dmg; P.lastHurt = time;
+  P.hp -= dmg; P.lastHurt = time; sfx('blesse', 0.8, null, 0.25);
   P.linkT = 0;
   if (P.channel) interruptChannel();
   $('hurt').style.boxShadow = 'inset 0 0 140px 40px rgba(170,20,30,.55)';
@@ -1929,7 +1976,7 @@ function endEnchant(en) {
 function updateEnchants(dt) {
   for (const en of enchants.slice()) {
     en.t += dt; en.onTick && en.onTick(dt);
-    if (en.chapters) { const c = Math.min(en.chapters.length, 1 + Math.floor(en.t / 5)); while (en.chap < c) { en.chap++; en.chapters[en.chap - 1](); floatText(P.pos.clone().setY(P.pos.y + 3.2), CARDS[en.id].name.split(' ').slice(-2).join(' ') + ' — ' + ['I', 'II', 'III'][en.chap - 1], COL[CARDS[en.id].c]); renderEnchants(); } }
+    if (en.chapters) { const c = Math.min(en.chapters.length, 1 + Math.floor(en.t / 5)); while (en.chap < c) { en.chap++; sfx('saga', 0.8); en.chapters[en.chap - 1](); floatText(P.pos.clone().setY(P.pos.y + 3.2), CARDS[en.id].name.split(' ').slice(-2).join(' ') + ' — ' + ['I', 'II', 'III'][en.chap - 1], COL[CARDS[en.id].c]); renderEnchants(); } }
     if (en.t >= en.dur) endEnchant(en);
   }
   const box = $('enchSlot');
@@ -1984,9 +2031,10 @@ function openDeck() {
   const cnt = {}; all.forEach(id => cnt[id] = (cnt[id] || 0) + 1);
   const ids = Object.keys(cnt).sort((a, b) => MANA_ORDER.indexOf(CARDS[a].c) - MANA_ORDER.indexOf(CARDS[b].c) || a.localeCompare(b));
   const v = DECKV;
-  v.innerHTML = `<div class="dh"><h2>Ton deck · ${all.length} cartes</h2><button class="btn" id="deckClose">Reprendre</button></div><p>Retire les cartes dont tu ne veux plus (8 cartes minimum). Le jeu est en pause.</p><div class="dg">${ids.map(id => `<div class="dc"><div class="card" style="--cc:${COL[CARDS[id].c]}">${cardHTML(id)}</div><div class="dn">×${cnt[id]}</div><button class="rm" data-id="${id}" ${all.length <= 8 ? 'disabled' : ''}>Retirer 1</button></div>`).join('')}</div>`;
+  v.innerHTML = `<div class="dh"><h2>Ton deck · ${all.length} cartes</h2><button class="btn" id="deckClose">Reprendre</button></div><p>Retire les cartes dont tu ne veux plus (8 cartes minimum). Le jeu est en pause.</p><div class="vols"><label>Musique <input type="range" min="0" max="1" step="0.05" value="${AUD.vol.mus}" data-v="mus"></label><label>Effets <input type="range" min="0" max="1" step="0.05" value="${AUD.vol.sfx}" data-v="sfx"></label></div><div class="dg">${ids.map(id => `<div class="dc"><div class="card" style="--cc:${COL[CARDS[id].c]}">${cardHTML(id)}</div><div class="dn">×${cnt[id]}</div><button class="rm" data-id="${id}" ${all.length <= 8 ? 'disabled' : ''}>Retirer 1</button></div>`).join('')}</div>`;
   v.classList.remove('hidden');
   $('deckClose').onclick = closeDeck;
+  v.querySelectorAll('[data-v]').forEach(r => r.oninput = () => AUD.setVol(r.dataset.v, +r.value));
   v.querySelectorAll('.rm').forEach(b => b.onclick = () => {
     const id = b.dataset.id;
     for (const pile of [drawPile, discard]) { const k = pile.indexOf(id); if (k >= 0) { pile.splice(k, 1); return openDeck(); } }
@@ -2030,8 +2078,9 @@ function castSlot(i) {
   }
   resolveCard(id, t);
 }
+const CARD_SFX = { frappe: 'frappe', tornade: 'tornade', devastateur: 'dragon', parangon: 'sacre', detruire: 'sacre', charge: 'charge', herbaliste: 'soin', colonie: 'corail', impulsion: 'pioche', renflouage: 'bouclier', arrestation: 'enchant', guerre: 'enchant', dephasage: 'enchant', main: 'enchant' };
 function resolveCard(id, t) {
-  const C = CARDS[id];
+  const C = CARDS[id]; sfx(CARD_SFX[id] || 'enchant', 0.9);
   discard.push(id);
   P.cast = 0.45; P.castCol.set(COL[C.c]);
   SPELLS[id](t);
@@ -2059,6 +2108,7 @@ function summonCap(type) {
   if (mine.length >= 3) { mine[0].life = 0; }
 }
 function basicAttack() {
+  if (P.atkCd <= 0 && state === 'play' && P.alive) sfx('trait', 0.45, null, 0.08);
   if (P.atkCd > 0 || !P.alive) return;
   P.atkCd = P.buffT > 0 ? 0.15 : P.auraT > 0 ? 0.2 : 0.3;
   let dir;
@@ -2076,12 +2126,12 @@ function dash() {
   if (state !== 'play' || P.dashCd > 0 || !P.alive || P.channel) return;
   const mv = moveVector();
   if (mv.lengthSq() < 0.01) mv.set(Math.sin(P.face), 0, Math.cos(P.face));
-  P.dashDir.copy(mv).normalize(); P.dashT = 0.22; P.dashCd = 0.9; P.inv = 0.32;
+  sfx('esquive', 0.7); P.dashDir.copy(mv).normalize(); P.dashT = 0.22; P.dashCd = 0.9; P.inv = 0.32;
   burst(P.pos.clone().setY(P.pos.y + 1), '#bfe6ff', 24, 5, 0.35, 0.4);
 }
 function pwPlus() {
   if (state !== 'play' || !P.alive || P.plusCd > 0) return;
-  P.plusCd = 10; P.loyalty = Math.min(10, P.loyalty + 1);
+  P.plusCd = 10; P.loyalty = Math.min(10, P.loyalty + 1); sfx('bouclier', 0.8);
   for (const c of MANA_ORDER) if (manaMax(c)) mana[c] = Math.min(manaMax(c), mana[c] + 1);
   P.shield = Math.max(P.shield, 2); P.cast = 0.4; P.castCol.set(hero.spark);
   ringBurst(P.pos.clone().setY(P.pos.y + 1), hero.spark, 40, 6, 0.4, 0.6); flash(P.pos.clone().setY(P.pos.y + 2), hero.spark, 120, 0.4);
@@ -2093,7 +2143,7 @@ function pwMinus3() {
   if (d.length() > 10) d.setLength(10);
   const to = P.pos.clone().add(d);
   if (Math.hypot(to.x, to.z) > BOUND - 3 || (barrierUp && Math.hypot(to.x - ARENA.x, to.z - ARENA.z) < ARENA.r + 3)) { floatText(P.pos.clone().setY(P.pos.y + 3), 'Impossible', '#ffb0a0'); return; }
-  P.loyalty -= 3;
+  P.loyalty -= 3; sfx('tp', 1);
   burst(P.pos.clone().setY(P.pos.y + 1), hero.spark, 50, 6, 0.4, 0.5);
   P.pos.x = to.x; P.pos.z = to.z; P.pos.y = groundY(to.x, to.z) + 0.4; P.inv = 1; P.cast = 0.5; P.castCol.set(hero.spark);
   const c = P.pos.clone().setY(P.pos.y + 1);
@@ -2102,6 +2152,7 @@ function pwMinus3() {
 }
 function ultimate() {
   if (state !== 'play' || P.loyalty < 8 || !P.alive) return;
+  sfx('ultime', 1);
   P.loyalty -= 8; P.cast = 0.8; P.hover = 1.6; P.inv = 1;
   const c = P.pos.clone().setY(P.pos.y + 1);
   ['W', 'U', 'B', 'R', 'G'].forEach((k, i) => setTimeout(() => { ringBurst(c, COL[k], 60, 14 + i * 2, 0.7, 0.9, { vy: 0.2, drag: 1 }); flash(c, COL[k], 160, 0.4, 32); }, i * 90));
@@ -2169,6 +2220,7 @@ function updateLinking(dt) {
   $('promptBar').style.width = (P.linkT / 2.2 * 100) + '%';
 }
 function completeLink(L) {
+  sfx('lien', 1);
   L.linked = true; P.linkT = 0; setLandLit(L, true);
   P.respawn = { x: L.x, z: L.z + 7 };
   const top = new V3(L.x, L.g.position.y + 2.6, L.z);
@@ -2191,7 +2243,7 @@ function finishLink(L, c) {
   const box = $('choice');
   box.innerHTML = `<h2>Nouvelles cartes</h2><p>${CARDS[gain[0]].name} et ${CARDS[gain[1]].name} rejoignent ton deck. Choisis une carte de plus :</p><div class="cards">${opts.map(id => `<div class="pickc" data-id="${id}"><div class="card" style="--cc:${COL[CARDS[id].c]}">${cardHTML(id)}</div><div class="gm">${CARDS[id].game}</div></div>`).join('')}</div>`;
   box.querySelectorAll('.pickc').forEach(d => d.addEventListener('click', () => {
-    const id = d.dataset.id; drawPile.push(id); shuffle(drawPile); box.classList.add('hidden');
+    sfx('recomp', 0.9); const id = d.dataset.id; drawPile.push(id); shuffle(drawPile); box.classList.add('hidden');
     toast(`${CARDS[id].name} rejoint ton deck.`, 2.5);
     if (barrierUp && LANDS.filter(l => l.linked).length >= 2) setTimeout(() => { barrierUp = false; toast('Le sanctuaire d\'huile s\'ouvre. Chaque terre encore corrompue renforce son gardien.', 5); renderObjectives(); }, 800);
   }, { once: true }));
@@ -2223,7 +2275,7 @@ function updateEnemies(dt) {
     if (e.type === 'crawler') {
       if (e.state === 'windup') {
         e.wt -= dt * spd; e.body.position.y = -0.18; e.body.rotation.x = 0.2;
-        if (e.wt <= 0) { e.state = 'lunge'; e.wt = 0.32; e.lunge.copy(toP).normalize().multiplyScalar(19); e.hit = false; }
+        if (e.wt <= 0) { sfx('rampant', 0.6, e.pos, 0.3); e.state = 'lunge'; e.wt = 0.32; e.lunge.copy(toP).normalize().multiplyScalar(19); e.hit = false; }
       } else if (e.state === 'lunge') {
         e.wt -= dt; e.pos.addScaledVector(e.lunge, dt); e.body.position.y = Math.sin((0.32 - e.wt) / 0.32 * Math.PI) * 0.9; e.body.rotation.x = -0.25;
         if (!e.hit && dist < 1.7) { e.hit = true; damagePlayer(15, e.pos); }
@@ -2268,7 +2320,7 @@ function updateEnemies(dt) {
         if (dist > 14) move.copy(toP).normalize().multiplyScalar(3.6 * spd);
         else if (dist < 8) move.copy(toP).normalize().multiplyScalar(-3.2 * spd);
         else move.set(-toP.z, 0, toP.x).normalize().multiplyScalar(Math.sin(e.t * 0.7) * 2.2 * spd);
-        if (e.cd <= 0 && dist < 20) { e.state = 'windup'; e.wt = 0.85; }
+        if (e.cd <= 0 && dist < 20) { e.state = 'windup'; e.wt = 0.85; sfx('precheur', 0.6, e.pos, 0.5); }
       }
       e.body.position.y = e.rig ? 0.12 + Math.sin(e.t * 2) * 0.08 : 0.5 + Math.sin(e.t * 2) * 0.15;
       if (Math.random() < 0.15) SMOKE.emit(e.pos.clone().setY(e.pos.y + 0.6), _v2.set(0, -1, 0), '#120e18', 0.35, 0.8, { grav: 3 });
@@ -2301,7 +2353,7 @@ let bossWeak = 0;
 function startBoss() {
   bossActive = true; $('boss').classList.remove('hidden');
   bossWeak = LANDS.filter(l => !l.linked).length; boss.maxHp = boss.hp = 1000 + 400 * bossWeak;
-  boss.aggro = true; boss.cd = 2.5; boss.state = 'idle';
+  boss.aggro = true; boss.cd = 2.5; boss.state = 'idle'; sfx('bossrugit', 1);
   toast('Aron, ruine de Bénalia. Le premier chevalier de l\'Ordre… rongé par l\'huile.', 4.5);
   cinematic(boss.pos.clone(), 3, 22, 0.18); boss.cd = 4;
   shake(0.5); flash(boss.pos.clone().setY(boss.pos.y + 6), '#a77bff', 250, 1.2, 40);
@@ -2318,7 +2370,7 @@ function updateBoss(e, dt, dist, spd) {
   const idleArms = () => { for (const a of e.arms) { a.sh.rotation.x = lerp(a.sh.rotation.x, Math.sin(time * 1.3 + a.s) * 0.15, dt * 4); a.el.rotation.x = lerp(a.el.rotation.x, -0.4, dt * 4); } };
   if (!bossActive) { idleArms(); e.body.position.y = 0.6 + Math.sin(time) * 0.2; return; }
   $('bossBar').firstChild.style.transform = `scaleX(${Math.max(0, e.hp / e.maxHp)})`;
-  if (!bossPhase2 && e.hp < e.maxHp * 0.5) { bossPhase2 = true; toast('Aron arrache son heaume. Il n\'y a plus rien d\'humain dessous.'); flash(e.pos.clone().setY(6), '#ff3a4a', 260, 1, 40); shake(0.5); }
+  if (!bossPhase2 && e.hp < e.maxHp * 0.5) { bossPhase2 = true; sfx('bossrugit', 1); toast('Aron arrache son heaume. Il n\'y a plus rien d\'humain dessous.'); flash(e.pos.clone().setY(6), '#ff3a4a', 260, 1, 40); shake(0.5); }
   if (bossWeak >= 2 && (bossSummons === 0 && e.hp < e.maxHp * 0.7 || bossSummons === 1 && e.hp < e.maxHp * 0.35)) {
     bossSummons++;
     for (let k = 0; k < 3; k++) { const a = k / 3 * 6.28; const c = spawnEnemy('crawler', e.pos.x + Math.cos(a) * 5, e.pos.z + Math.sin(a) * 5, 'a'); c.aggro = true; burst(c.pos.clone().setY(c.pos.y + 1), '#120e18', 30, 6, 1, 1, { smoke: true }); }
@@ -2342,7 +2394,7 @@ function updateBoss(e, dt, dist, spd) {
     for (const a of e.arms) { a.sh.rotation.x = lerp(a.sh.rotation.x, -2.6, dt * 6); a.el.rotation.x = lerp(a.el.rotation.x, -0.9, dt * 6); }
     if (e.wt <= 0) {
       for (const a of e.arms) { a.sh.rotation.x = -0.9; a.el.rotation.x = -0.2; }
-      const t = e.target; const g = new V3(t.x, groundY(t.x, t.z) + 0.3, t.z);
+      const t = e.target; const g = new V3(t.x, groundY(t.x, t.z) + 0.3, t.z); sfx('bosscoup', 1, g);
       burst(g, '#1a1220', 70, 12, 1.1, 1.2, { smoke: true, up: 0.2, grav: 3 }); ringBurst(g, '#c9a8ff', 40, 13, 0.5, 0.5);
       flash(g, '#a77bff', 220, 0.5, 30); shake(0.6);
       if (Math.hypot(P.pos.x - t.x, P.pos.z - t.z) < 5.5) damagePlayer(30, g);
@@ -2778,6 +2830,8 @@ function loop(now) {
   grassMat.uniforms.uTime.value = time; waterMat.uniforms.uTime.value = time; OILU.time.value = time; OILU.sunV.value.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
   golem.eye.material.opacity = 0.25 + Math.max(0, Math.sin(time * 0.7) * Math.sin(time * 2.3)) * 0.5; barrierMat.uniforms.uTime.value = time;
 
+  // music follows the situation
+  AUD.music(state === 'title' || state === 'intro' && !$('cine').classList.contains('hidden') || !$('creator').classList.contains('hidden') || !$('cine').classList.contains('hidden') ? 'titre' : bossActive ? 'boss' : LANDS.some(l => !l.linked && Math.hypot(P.pos.x - l.x, P.pos.z - l.z) < 26) || inOil(P.pos.x, P.pos.z) ? 'sombre' : 'explo');
   if (state === 'title') {
     const a = time * 0.05; camera.position.set(Math.sin(a) * 60, 26, Math.cos(a) * 60 + 10); camera.lookAt(0, 4, 0);
     sun.position.set(0, 0, 0).addScaledVector(SUN_DIR, 90); sun.target.position.set(0, 0, 0);
