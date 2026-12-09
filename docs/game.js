@@ -177,7 +177,7 @@ scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0078);
 const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.3, 1200);
 
 // ---- Generated 3D models (concept peint -> TRELLIS)
-const GLB = {};
+const GLB = {}, CLIPS = {};
 {
   const gl = new GLTFLoader();
   // models are shipped as glTF JSON (embedded base64 buffer); rebuild a GLB in memory so no data: URL fetch is needed
@@ -200,6 +200,7 @@ const GLB = {};
   };
   $('startBtn').disabled = true; $('loading').textContent = 'Chargement des modèles…';
   await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json')]);
+  try { const c = await (await fetch('models/clip_run.json')).json(); CLIPS.run = c; } catch (e) { console.warn('clip', e); }
   $('startBtn').disabled = false;
 }
 function prepModel(gltf, targetH, byLength) {
@@ -1226,7 +1227,8 @@ function makeRig(gltf, height) {
     tq.setFromAxisAngle(A[0], x); tq2.setFromAxisAngle(A[1], y); tq.multiply(tq2); tq2.setFromAxisAngle(A[2], z); tq.multiply(tq2);
     b.quaternion.copy(rest[n]).multiply(tq);
   };
-  return { root, holder, model, bones, pose, ph: 0, k };
+  const hipsY0 = bones.Hips ? bones.Hips.position.y : 0;
+  return { root, holder, model, bones, pose, rest, hipsY0, ph: 0, k };
 }
 // critically-damped-ish spring: no snaps, a touch of overshoot (z < 1) for weight
 function spring(o, k, target, dt, f = 6, z = 0.85) {
@@ -1241,7 +1243,7 @@ function animHumanoid(r, dt, st) {
   const v = st.v || 0, sp = Math.min(1, v / 6.5), stride = 1.05 + 0.5 * sp;
   // phase advances with the distance covered: feet don't slide, cadence follows speed
   const dir = (st.fwd ?? 1) < -0.35 ? -1 : 1;
-  r.ph += dt * (v / stride) * Math.PI * dir + dt * 0.0;
+  r.ph += CLIPS.run ? dt * (6.2832 / CLIPS.run.dur) * Math.min(1.3, v / 5.5) * dir : dt * (v / stride) * Math.PI * dir;
   const ph = r.ph, s = Math.sin(ph), c = Math.cos(ph);
   const t = st.t || 0, idle = 1 - sp;
   // strafing: hips turn toward the movement, legs still walk "forward" relative to the hips
@@ -1279,7 +1281,23 @@ function animHumanoid(r, dt, st) {
   r.pose('LeftForeArm', -0.22 - (0.3 + 0.35 * elL) * sp - 0.55 * cast, 0, 0);
   r.pose('RightArm', (-sa * A + 0.6 * dash) * (1 - cast) - 1.4 * cast, -0.28 * cast, 0.2 - sway + 0.05 * sp + 0.22 * cast);
   r.pose('RightForeArm', -0.22 - (0.3 + 0.35 * elR) * sp * (1 - cast) + 0.12 * cast, 0, 0);
+  // motion-captured run (Run_02), phase locked to the distance covered, blended over the procedural pose
+  const C = CLIPS.run, w0 = Math.min(1, sp * 1.6) * (1 - 0.75 * dash);
+  if (C && w0 > 0.01) {
+    const f = ((r.ph / 6.2832) % 1 + 1) % 1 * C.frames, i0 = Math.floor(f) % C.frames, i1 = (i0 + 1) % C.frames, u = f - Math.floor(f);
+    for (const n in C.rot) {
+      const b = r.bones[n]; if (!b) continue;
+      const m = CAST_MASK[n] || 0, w = w0 * (1 - cast * m); if (w < 0.01) continue;
+      const a = C.rot[n];
+      _qa.set(a[i0 * 4], a[i0 * 4 + 1], a[i0 * 4 + 2], a[i0 * 4 + 3]); _qb.set(a[i1 * 4], a[i1 * 4 + 1], a[i1 * 4 + 2], a[i1 * 4 + 3]);
+      _qa.slerp(_qb, u); _qc.copy(r.rest[n]).multiply(_qa);
+      b.quaternion.slerp(_qc, w);
+    }
+    if (C.hipsY && r.bones.Hips) { const h = C.hipsY[i0] * (1 - u) + C.hipsY[i1] * u; r.bones.Hips.position.y = r.hipsY0 + h * w0; r.holder.position.y *= 1 - w0; }
+  } else if (r.bones.Hips) r.bones.Hips.position.y = r.hipsY0;
 }
+const CAST_MASK = { RightShoulder: 1, RightArm: 1, RightForeArm: 1, RightHand: 1, LeftArm: 0.6, LeftForeArm: 0.6, Spine: 0.4, Spine01: 0.5, Spine02: 0.5, neck: 0.3, Head: 0.3 };
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion();
 // feed animHumanoid from a world velocity + facing, with springs everywhere
 function gaitState(st, dt, vel, face, extra = {}) {
   const vx = vel.x, vz = vel.z, v = Math.hypot(vx, vz);
