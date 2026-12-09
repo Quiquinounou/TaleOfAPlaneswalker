@@ -1181,29 +1181,71 @@ function makeRig(gltf, height) {
   };
   return { root, holder, model, bones, pose, ph: 0, k };
 }
-// walk / idle / cast / dash for a humanoid rig. st: { speed 0..1, cast 0..1, dash 0..1, t }
+// critically-damped-ish spring: no snaps, a touch of overshoot (z < 1) for weight
+function spring(o, k, target, dt, f = 6, z = 0.85) {
+  const w = 6.2832 * f; let x = o[k] ?? target, v = o[k + 'V'] || 0;
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+  for (let i = 0; i < n; i++) { v += (w * w * (target - x) - 2 * z * w * v) * h; x += v * h; }
+  o[k] = x; o[k + 'V'] = v; return x;
+}
+const ease2 = x => x * x * (3 - 2 * x);
+// humanoid gait + upper body layers. st: { v (m/s), fwd/side (local move dir), cast, dash, turn, t } all smoothed by the caller
 function animHumanoid(r, dt, st) {
-  const sp = st.speed, s = Math.sin(r.ph), c = Math.cos(r.ph);
-  r.ph += dt * (2.2 + sp * 8.5);
-  const breathe = Math.sin(st.t * 1.7) * 0.025 * (1 - sp);
-  const lean = 0.08 * sp + 0.38 * st.dash;
-  r.pose('Hips', 0, s * 0.1 * sp, 0);
-  r.pose('Spine', lean * 0.5 + breathe, -s * 0.12 * sp - st.cast * 0.25, 0);
-  r.pose('Spine01', lean * 0.3 + breathe, st.cast * 0.1, 0);
-  r.pose('Spine02', lean * 0.2, 0, 0);
-  r.pose('neck', -lean * 0.4, 0, 0); r.pose('Head', -lean * 0.3, st.cast * 0.15, 0);
-  // legs: forward swing = negative X
-  const L = 0.5 * sp, kneeL = Math.max(0, -s), kneeR = Math.max(0, s);
-  r.pose('LeftUpLeg', -s * L - 0.1 * st.dash, 0, 0); r.pose('RightUpLeg', s * L - 0.1 * st.dash, 0, 0);
-  r.pose('LeftLeg', (0.12 + kneeL * 0.95) * sp, 0, 0); r.pose('RightLeg', (0.12 + kneeR * 0.95) * sp, 0, 0);
-  r.pose('LeftFoot', -kneeL * 0.3 * sp, 0, 0); r.pose('RightFoot', -kneeR * 0.3 * sp, 0, 0);
-  // arms swing opposite to the legs, bring the A-pose arms a bit closer to the body
-  const A = 0.5 * sp, sway = Math.sin(st.t * 1.3) * 0.04 * (1 - sp);
-  r.pose('LeftArm', s * A + 0.55 * st.dash - 0.45 * st.cast, 0, -0.18 + sway);
-  r.pose('LeftForeArm', -0.25 - 0.2 * sp - 0.6 * st.cast, 0, 0);
-  r.pose('RightArm', (-s * A + 0.55 * st.dash) * (1 - st.cast) - 1.35 * st.cast, -0.25 * st.cast, 0.18 - sway + 0.25 * st.cast);
-  r.pose('RightForeArm', -0.25 - 0.2 * sp + 0.15 * st.cast, 0, 0);
-  r.holder.position.y = Math.abs(c) * 0.06 * sp;
+  const v = st.v || 0, sp = Math.min(1, v / 6.5), stride = 1.05 + 0.5 * sp;
+  // phase advances with the distance covered: feet don't slide, cadence follows speed
+  const dir = (st.fwd ?? 1) < -0.35 ? -1 : 1;
+  r.ph += dt * (v / stride) * Math.PI * dir + dt * 0.0;
+  const ph = r.ph, s = Math.sin(ph), c = Math.cos(ph);
+  const t = st.t || 0, idle = 1 - sp;
+  // strafing: hips turn toward the movement, legs still walk "forward" relative to the hips
+  const strafe = clamp((st.side || 0) * (dir > 0 ? 1 : -1), -1, 1) * 0.75 * Math.min(1, sp * 3);
+  const breathe = Math.sin(t * 1.6) * 0.022 * idle, shift = Math.sin(t * 0.55) * 0.035 * idle;
+  const lean = 0.1 * sp * dir + 0.42 * (st.dash || 0) + (st.acc || 0) * 0.04;
+  const turn = clamp(st.turn || 0, -1, 1);
+  // pelvis: yaw with the stride, roll on the support leg, soft double bob per cycle
+  r.pose('Hips', 0, s * 0.11 * sp + strafe, c * 0.06 * sp + shift - turn * 0.08);
+  r.holder.position.y = (0.5 - 0.5 * Math.cos(2 * ph)) * 0.055 * sp - 0.02 * sp;
+  r.holder.position.x = shift * 0.6;
+  // spine counter-twist, lean into speed and turns
+  r.pose('Spine', lean * 0.45 + breathe, -s * 0.14 * sp - strafe * 0.6 - (st.cast || 0) * 0.28, -turn * 0.1 - c * 0.03 * sp);
+  r.pose('Spine01', lean * 0.3 + breathe, -strafe * 0.25 + (st.cast || 0) * 0.08, 0);
+  r.pose('Spine02', lean * 0.2 + breathe * 0.5, 0, 0);
+  r.pose('neck', -lean * 0.35, s * 0.05 * sp, 0);
+  r.pose('Head', -lean * 0.3 + Math.sin(t * 0.9) * 0.02 * idle, s * 0.04 * sp + (st.cast || 0) * 0.12 + Math.sin(t * 0.4) * 0.06 * idle, 0);
+  // legs: thigh follows sin, the knee folds smoothly during the swing (raised cosine, squared)
+  const L = (0.48 + 0.12 * sp) * sp;
+  const kl = ease2(0.5 + 0.5 * Math.cos(ph - 0.35)), kr = ease2(0.5 - 0.5 * Math.cos(ph - 0.35));
+  const dashTuck = (st.dash || 0) * 0.25;
+  r.pose('LeftUpLeg', -s * L - dashTuck, 0, 0.03 * idle);
+  r.pose('RightUpLeg', s * L - dashTuck, 0, -0.03 * idle);
+  r.pose('LeftLeg', (0.08 + kl * 1.05) * sp + dashTuck, 0, 0);
+  r.pose('RightLeg', (0.08 + kr * 1.05) * sp + dashTuck, 0, 0);
+  r.pose('LeftFoot', -kl * 0.35 * sp + s * 0.15 * sp, 0, 0);
+  r.pose('RightFoot', -kr * 0.35 * sp - s * 0.15 * sp, 0, 0);
+  // arms lag a little behind the legs (follow-through), elbows bend more when running
+  const sa = Math.sin(ph - 0.45), A = 0.42 * sp, sway = Math.sin(t * 1.2) * 0.035 * idle;
+  const cast = st.cast || 0, dash = st.dash || 0;
+  const elL = 0.5 + 0.5 * Math.sin(ph - 0.9), elR = 0.5 - 0.5 * Math.sin(ph - 0.9);
+  r.pose('LeftShoulder', 0, 0, -sa * 0.04 * sp);
+  r.pose('RightShoulder', 0, 0, sa * 0.04 * sp);
+  r.pose('LeftArm', sa * A + 0.6 * dash - 0.4 * cast, 0, -0.2 + sway - 0.05 * sp);
+  r.pose('LeftForeArm', -0.22 - (0.3 + 0.35 * elL) * sp - 0.55 * cast, 0, 0);
+  r.pose('RightArm', (-sa * A + 0.6 * dash) * (1 - cast) - 1.4 * cast, -0.28 * cast, 0.2 - sway + 0.05 * sp + 0.22 * cast);
+  r.pose('RightForeArm', -0.22 - (0.3 + 0.35 * elR) * sp * (1 - cast) + 0.12 * cast, 0, 0);
+}
+// feed animHumanoid from a world velocity + facing, with springs everywhere
+function gaitState(st, dt, vel, face, extra = {}) {
+  const vx = vel.x, vz = vel.z, v = Math.hypot(vx, vz);
+  const fx = Math.sin(face), fz = Math.cos(face);
+  const fwd = v > 0.3 ? (vx * fx + vz * fz) / v : 1, side = v > 0.3 ? (vx * fz - vz * fx) / v : 0;
+  spring(st, 'v', v, dt, 4, 0.9); spring(st, 'fwd', fwd, dt, 3, 1); spring(st, 'side', side, dt, 3, 1);
+  const dYaw = Math.atan2(Math.sin(face - (st.lastFace ?? face)), Math.cos(face - (st.lastFace ?? face))); st.lastFace = face;
+  spring(st, 'turn', clamp(dYaw / Math.max(dt, 1e-3) * 0.15, -1, 1), dt, 3, 0.9);
+  spring(st, 'acc', clamp(((v - (st.lastV ?? v)) / Math.max(dt, 1e-3)) * 0.05, -1, 1), dt, 2.5, 1); st.lastV = v;
+  spring(st, 'cast', extra.cast || 0, dt, extra.cast ? 9 : 3.5, 0.7);
+  spring(st, 'dash', extra.dash || 0, dt, 7, 0.75);
+  st.t = extra.t ?? 0;
+  return st;
 }
 function buildHero(gltf) {
   const H = 2.3, r = makeRig(gltf, H);
@@ -1674,7 +1716,7 @@ function getTarget() {
   const e = nearestEnemy(aim, 4.5);
   return { point: aim.clone(), enemy: e };
 }
-function faceTo(p) { P.face = Math.atan2(p.x - P.pos.x, p.z - P.pos.z); }
+function faceTo(p) { P.face = Math.atan2(p.x - P.pos.x, p.z - P.pos.z); P.aimT = 0.55; }
 
 function boltMesh(a, b, color, width) {
   const pts = [a.clone()]; const n = 9;
@@ -2203,10 +2245,12 @@ function updateEnemies(dt) {
     } else if (e.type === 'preacher') {
       e.halo.rotation.z += dt * 0.8;
       if (e.rig) {
-        const v = Math.hypot(e.pos.x - e.lastPos.x, e.pos.z - e.lastPos.z) / Math.max(dt, 1e-3); e.lastPos.copy(e.pos);
-        e.st.speed = lerp(e.st.speed, Math.min(1, v / 5) * 0.6, dt * 6); e.st.t = e.t;
+        const vel = _v3.set((e.pos.x - e.lastPos.x) / Math.max(dt, 1e-3), 0, (e.pos.z - e.lastPos.z) / Math.max(dt, 1e-3)); e.lastPos.copy(e.pos);
+        vel.multiplyScalar(0.55); // gliding missionary: short steps
+        gaitState(e.st, dt, vel, e.g.rotation.y, { t: e.t });
         animHumanoid(e.rig, dt, e.st);
-        const ra = e.arms[0].rotation.x; if (ra) { e.rig.pose('LeftArm', ra, 0, -0.1); e.rig.pose('RightArm', ra, 0, 0.1); e.rig.pose('LeftForeArm', ra * 0.4, 0, 0); e.rig.pose('RightForeArm', ra * 0.4, 0, 0); }
+        const ra = spring(e.st, 'arms', e.arms[0].rotation.x, dt, 4, 0.8);
+        if (Math.abs(ra) > 0.01) { e.rig.pose('LeftArm', ra, 0, -0.1 + ra * 0.15); e.rig.pose('RightArm', ra, 0, 0.1 - ra * 0.15); e.rig.pose('LeftForeArm', ra * 0.35, 0, 0); e.rig.pose('RightForeArm', ra * 0.35, 0, 0); }
       }
       if (e.state === 'windup') {
         e.wt -= dt * spd; const k = 1 - e.wt / 0.85; e.orb.scale.setScalar(0.2 + k * 1.1); e.arms.forEach((a, j) => a.rotation.x = -k * 1.3);
@@ -2333,11 +2377,18 @@ function updateBoss(e, dt, dist, spd) {
   const da = Math.hypot(e.pos.x - ARENA.x, e.pos.z - ARENA.z); if (da > ARENA.r - 4) { e.pos.x = ARENA.x + (e.pos.x - ARENA.x) / da * (ARENA.r - 4); e.pos.z = ARENA.z + (e.pos.z - ARENA.z) / da * (ARENA.r - 4); }
   if (e.rig) {
     e.pos.y = groundY(e.pos.x, e.pos.z); e.body.position.y = 0;
-    const r = e.rig, [Ra, La] = e.arms;
-    e.st.t = time; e.st.speed = lerp(e.st.speed, e.state === 'idle' && bossActive ? 0.35 : 0, dt * 4); e.st.cast = 0; e.st.dash = 0;
+    const r = e.rig, [Ra, La] = e.arms; e.lastPos = e.lastPos || e.pos.clone();
+    const vel = _v3.set((e.pos.x - e.lastPos.x) / Math.max(dt, 1e-3), 0, (e.pos.z - e.lastPos.z) / Math.max(dt, 1e-3)); e.lastPos.copy(e.pos);
+    vel.multiplyScalar(1 / 2.8); // a 6 m giant: same gait, slower and heavier
+    gaitState(e.st, dt, vel, e.g.rotation.y, { t: time });
     animHumanoid(r, dt, e.st);
-    for (const [a, side] of [[Ra, 'Right'], [La, 'Left']]) { r.pose(side + 'Arm', a.sh.rotation.x, 0, a.sh.rotation.z - 0.15 * a.s - 0.12 * a.s); r.pose(side + 'ForeArm', a.el.rotation.x + 0.15, 0, 0); }
-    r.pose('Spine', e.state === 'slam' ? -0.25 : e.state === 'wave' ? 0.15 : 0, 0, 0);
+    for (const [a, side] of [[Ra, 'Right'], [La, 'Left']]) {
+      const k = side[0];
+      const x = spring(e.st, 'ax' + k, a.sh.rotation.x, dt, 3.2, 0.7), z = spring(e.st, 'az' + k, a.sh.rotation.z - 0.27 * a.s, dt, 3.2, 0.7), el = spring(e.st, 'el' + k, a.el.rotation.x + 0.15, dt, 3.5, 0.75);
+      r.pose(side + 'Arm', x, 0, z); r.pose(side + 'ForeArm', el, 0, 0);
+    }
+    const sp = spring(e.st, 'spineB', e.state === 'slam' ? -0.3 : e.state === 'wave' ? 0.18 : 0, dt, 2.5, 0.7);
+    r.pose('Spine', sp, 0, 0);
   } else { e.pos.y = 2.6; e.body.position.y = 0.5 + Math.sin(time * 1.2) * 0.2; }
   e.g.position.copy(e.pos);
   e.g.scale.setScalar(1.15 * (1 + (e.flashT > 0 ? 0.03 : 0)));
@@ -2462,8 +2513,8 @@ function updatePlayer(dt) {
   const gy = groundY(P.pos.x, P.pos.z) + 0.35 + P.hover * 1.2;
   P.pos.y = lerp(P.pos.y, gy, Math.min(1, dt * 12));
   // facing
-  if (P.cast <= 0) {
-    if (!TOUCH && aim.lengthSq() > 0 && mv.lengthSq() < 0.01) { /* keep */ }
+  P.aimT = Math.max(0, (P.aimT || 0) - dt);
+  if (P.cast <= 0 && P.aimT <= 0 && !(mouseDown && !TOUCH)) {
     if (mv.lengthSq() > 0.01) P.face = Math.atan2(mv.x, mv.z);
   }
   if (!TOUCH && (mouseDown || P.cast > 0)) { /* face set by casts */ }
@@ -2483,10 +2534,14 @@ function animateMage(dt, mv) {
   m.root.position.copy(P.pos);
   if (m.rig) {
     m.root.position.y -= 0.4; // P.pos floats 0.4 above the ground
-    m.root.rotation.y = lerpAngle(m.root.rotation.y, P.face, dt * 12);
-    const sp = Math.min(1, Math.hypot(P.vel.x, P.vel.z) / 7.2);
-    m.st = m.st || { speed: 0, cast: 0, dash: 0 };
-    m.st.speed = lerp(m.st.speed, sp, dt * 10); m.st.cast = lerp(m.st.cast, P.cast > 0 ? 1 : 0, dt * (P.cast > 0 ? 22 : 7)); m.st.dash = lerp(m.st.dash, P.dashT > 0 ? 1 : 0, dt * 18); m.st.t = time;
+    m.yaw = m.yaw ?? P.face; m.yawV = m.yawV || 0;
+    { // body turns with a spring, never snaps
+      const d = Math.atan2(Math.sin(P.face - m.yaw), Math.cos(P.face - m.yaw)); const w = 6.2832 * 3.2;
+      m.yawV += (w * w * d - 2 * 0.9 * w * m.yawV) * Math.min(dt, 0.033); m.yaw += m.yawV * Math.min(dt, 0.033);
+      m.root.rotation.y = m.yaw;
+    }
+    m.st = m.st || {};
+    gaitState(m.st, dt, P.vel, m.yaw, { cast: P.cast > 0 ? 1 : 0, dash: P.dashT > 0 ? 1 : 0, t: time });
     animHumanoid(m.rig, dt, m.st);
     if (P.hover > 0) m.root.position.y += P.hover * 0.5;
     const target = P.cast > 0 ? P.castCol : tmpC.set(hero.spark);
@@ -2548,7 +2603,7 @@ function animateMage(dt, mv) {
   if (Math.random() < 0.25) FX.emit(P.pos.clone().add(_v.set(rnd(-0.6, 0.6), rnd(0.5, 2), rnd(-0.6, 0.6))), _v2.set(0, 0.6, 0), pick(LANDS.filter(l => l.linked).map(l => COL[l.id])), 0.12, 1.2, { drag: 0.5 });
   m.root.visible = P.inv <= 0 || P.dashT <= 0 || Math.floor(time * 40) % 2 === 0;
 }
-const _c1 = new THREE.Color();
+const _c1 = new THREE.Color(), _v3 = new V3();
 
 function die() {
   P.alive = false; P.hp = 0; stats.deaths++;
