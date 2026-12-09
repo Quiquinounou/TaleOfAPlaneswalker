@@ -6,6 +6,7 @@ Projet perso, non officiel. Magic: The Gathering, ses noms de cartes et de perso
 
 ## Jouer
 
+- Site / appli : https://quiquinounou.github.io/TaleOfAPlaneswalker/ (sur iPhone : Safari › Partager › Sur l'écran d'accueil)
 - En ligne (artefact Claude) : https://claude.ai/artifact/9jAekvY4sBTkxGhdBpoEGn
 - En local : `python3 tools/cspserve.py` puis ouvrir http://localhost:8765/index.html
 

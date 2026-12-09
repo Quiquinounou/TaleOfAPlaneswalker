@@ -8,3 +8,4 @@
 - Jamais de jeton dans le dépôt : `HF_TOKEN` en variable d'environnement uniquement.
 - Quentin valide les sons et musiques dans un lecteur avant intégration.
 - Backlog et décisions : docs du projet claude.ai « Créateur De Jeu » (`claude/etincelle-backlog.md`).
+- Site GitHub Pages (appli installable, comme Abracadabeer) : `docs/`, construit par `python3 tools/mksite.py` à partir de `game/`. Le relancer avant chaque commit qui touche `game/`.
