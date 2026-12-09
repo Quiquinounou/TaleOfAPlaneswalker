@@ -1166,9 +1166,13 @@ const CARDS = {
   herbaliste: { name: 'Herbaliste sanctive', c: 'W', cost: { W: 1, any: 1 }, type: 'Créature', sub: 'Humain et clerc', rar: 'C', art: 'img/art_herbaliste.jpg', game: 'Une guérisseuse te suit et te soigne de 4 PV par seconde.' },
   colonie: { name: 'Colonie corallienne', c: 'U', cost: { U: 1, any: 1 }, type: 'Créature', sub: 'Mur', rar: 'U', art: 'img/art_colonie.jpg', game: 'Un mur de corail surgit : il bloque les ennemis et engourdit la cible 3 s.' },
   impulsion: { name: 'Impulsion', c: 'U', cost: { U: 1, any: 1 }, type: 'Éphémère', rar: 'C', art: 'img/art_impulsion.jpg', game: 'Regarde tes 4 prochaines cartes et prends la meilleure en main, tout de suite.' },
+  arrestation: { name: 'Arrestation par un citoyen', c: 'W', cost: { W: 2, any: 1 }, type: 'Enchantement', rar: 'C', art: 'img/art_arrestation.jpg', game: 'Une cage de lumière exile l\'ennemi visé tant que l\'enchantement reste en jeu (20 s). Sur le boss : ses attaques ralentissent.' },
+  guerre: { name: 'La Guerre des ancêtres dragons', c: 'R', cost: { R: 2, any: 2 }, type: 'Enchantement', sub: 'Saga', rar: 'R', art: 'img/art_guerre.jpg', game: 'Saga, un chapitre toutes les 5 s. I : 25 dégâts à tous les ennemis proches. II : défausse ta main, pioches-en une neuve. III : un dragon rejoint le combat.' },
+  dephasage: { name: 'Le déphasage de Zhalfir', c: 'U', cost: { U: 2, any: 2 }, type: 'Enchantement', sub: 'Saga', rar: 'R', art: 'img/art_dephasage.jpg', game: 'Saga. I et II : l\'ennemi le plus proche passe hors phase tant que la saga dure. III : détruit toutes les créatures proches, les tiennes comprises ; 120 dégâts au boss.' },
+  main: { name: 'Main à percussion', c: 'R', cost: { R: 1 }, type: 'Enchantement', sub: 'Aura', rar: 'C', art: 'img/art_main.jpg', game: 'Aura sur toi, 20 s : tes dégâts +50 % (créatures comprises), tir plus rapide, +15 % de vitesse.' },
   renflouage: { name: 'Renflouage', c: 'U', cost: { U: 1 }, type: 'Éphémère', rar: 'C', art: 'img/art_contresort.jpg', game: 'Protection 3 s : dégâts réduits, projectiles renvoyés, esquive rechargée.' },
 };
-const POOL = { R: ['frappe', 'tornade', 'devastateur'], W: ['detruire', 'charge', 'herbaliste', 'parangon'], U: ['colonie', 'impulsion', 'renflouage'] };
+const POOL = { R: ['frappe', 'tornade', 'devastateur', 'guerre', 'main'], W: ['detruire', 'charge', 'herbaliste', 'parangon', 'arrestation'], U: ['colonie', 'impulsion', 'renflouage', 'dephasage'] };
 const PLANE_COLORS = ['W', 'U', 'R'];
 const MANA_ORDER = ['W', 'U', 'B', 'R', 'G'];
 const mana = { W: 0, U: 0, B: 0, R: 4, G: 0 }, PER_LAND = 4, MANA_REGEN = 1.5;
@@ -1228,7 +1232,7 @@ const handEl = $('hand');
 function cardHTML(id, key) {
   const C = CARDS[id];
   const pips = (C.cost.X ? '<i class="gen">X</i>' : '') + (C.cost.any ? `<i class="gen">${C.cost.any}</i>` : '') + MANA_ORDER.map(c => `<i style="--cc:${COL[c]}"></i>`.repeat(C.cost[c] || 0)).join('');
-  return `<img src="${C.art}" alt=""><div class="cost">${pips}</div>${key ? `<div class="key">${key}</div>` : ''}<div class="rar r${C.rar}"></div><div class="ty">${C.type}${C.sub ? ' : ' + C.sub.toLowerCase() : ''}</div><div class="nm">${C.name}</div>`;
+  return `<img src="${C.art}" alt=""><div class="cost">${pips}</div>${key ? `<div class="key">${key}</div>` : ''}<div class="rar r${C.rar}"></div><div class="ty">${C.type}${C.sub ? ' : ' + C.sub.toLowerCase() : ''}</div><div class="nm${C.name.length > 22 ? ' long' : ''}">${C.name}</div>`;
 }
 for (let i = 0; i < 4; i++) {
   const d = document.createElement('div'); d.className = 'card empty'; d.dataset.i = i; handEl.appendChild(d);
@@ -1254,7 +1258,7 @@ function renderHand() {
     });
   }
   hand.forEach((id, i) => { if (id) handEl.children[i].classList.toggle('poor', !canPay(CARDS[id].cost)); });
-  const di = `Deck ${drawPile.length + discard.length + hand.filter(Boolean).length} · Pioche ${drawPile.length}<br><kbd>Espace</kbd> esquive · <kbd>F</kbd><kbd>G</kbd><kbd>R</kbd> planeswalker · <kbd>E</kbd> lier`;
+  const di = `Deck ${drawPile.length + discard.length + hand.filter(Boolean).length} · Pioche ${drawPile.length}<br><kbd>Espace</kbd> esquive · <kbd>F</kbd><kbd>G</kbd><kbd>R</kbd> planeswalker · <kbd>E</kbd> lier · <kbd>Tab</kbd> deck`;
   if (di !== deckHTML) { deckHTML = di; $('deckInfo').innerHTML = di; }
 }
 
@@ -1274,6 +1278,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); dash(); }
   if (e.code === 'KeyQ' || e.code === 'KeyR') ultimate();
   if (e.code === 'KeyF') pwPlus();
+  if (e.code === 'Tab') { e.preventDefault(); DECKV.classList.contains('hidden') ? openDeck() : closeDeck(); }
   if (e.code === 'KeyG') pwMinus3();
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -1430,6 +1435,7 @@ function damageEnemy(e, dmg, color = '#ffffff', knock = null) {
   if (!e.alive) return;
   if (e.type === 'boss' && !bossActive) return;
   if (P.buffT > 0) dmg = Math.round(dmg * 1.6);
+  if (P.auraT > 0) dmg = Math.round(dmg * 1.5);
   e.hp -= dmg; e.flashT = 0.12; e.aggro = true;
   if (e.camp) for (const o of enemies) if (o.camp === e.camp && o.alive) o.aggro = true;
   if (knock && e.type !== 'boss') e.kb.add(knock);
@@ -1730,6 +1736,84 @@ Object.assign(SPELLS, {
   },
   renflouage(t) { SPELLS.contre(t); P.dashCd = 0; },
 });
+// ---------------- enchantments (2 max, shown under the planeswalker card) ----------------
+const enchants = [];
+function addEnchant(id, o) {
+  while (enchants.length >= 2) endEnchant(enchants[0]);
+  const en = Object.assign({ id, t: 0, dur: 20, chap: 0 }, o); enchants.push(en); renderEnchants(); return en;
+}
+function endEnchant(en) {
+  const k = enchants.indexOf(en); if (k < 0) return; enchants.splice(k, 1);
+  en.onEnd && en.onEnd(); renderEnchants();
+}
+function updateEnchants(dt) {
+  for (const en of enchants.slice()) {
+    en.t += dt; en.onTick && en.onTick(dt);
+    if (en.chapters) { const c = Math.min(en.chapters.length, 1 + Math.floor(en.t / 5)); while (en.chap < c) { en.chap++; en.chapters[en.chap - 1](); floatText(P.pos.clone().setY(P.pos.y + 3.2), CARDS[en.id].name.split(' ').slice(-2).join(' ') + ' — ' + ['I', 'II', 'III'][en.chap - 1], COL[CARDS[en.id].c]); renderEnchants(); } }
+    if (en.t >= en.dur) endEnchant(en);
+  }
+  const box = $('enchSlot');
+  enchants.forEach((en, i) => { const b = box.children[i]?.querySelector('.eb i'); if (b) b.style.transform = `scaleX(${Math.max(0, 1 - en.t / en.dur)})`; });
+}
+function renderEnchants() {
+  $('enchSlot').innerHTML = enchants.map(en => { const C = CARDS[en.id]; return `<div class="ench" style="--cc:${COL[C.c]}"><img src="${C.art}" alt=""><div><b>${C.name}</b>${en.chapters ? `<span class="ch">${['I', 'II', 'III'].map((r, k) => `<i class="${k < en.chap ? 'on' : ''}">${r}</i>`).join('')}</span>` : ''}<div class="eb"><i></i></div></div></div>`; }).join('');
+}
+// exile / phase out an enemy until released
+function banish(e, col) {
+  e.jailed = true; e.alive = false; e.g.visible = false; if (e.bar) e.bar.style.display = 'none';
+  burst(e.pos.clone().setY(e.pos.y + 1), col, 40, 5, 0.35, 0.6); ringBurst(e.pos.clone().setY(e.pos.y + 0.5), col, 30, 6, 0.3, 0.5);
+}
+function unbanish(e, col) {
+  if (!e.jailed) return; e.jailed = false;
+  const L = LANDS.find(l => l.id === e.camp);
+  if (L && L.linked) { scene.remove(e.g); e.bar && e.bar.remove(); const k = enemies.indexOf(e); if (k >= 0) enemies.splice(k, 1); return; } // its land is freed: it never comes back
+  e.alive = true; e.g.visible = true; e.state = 'idle'; e.stun = 1;
+  burst(e.pos.clone().setY(e.pos.y + 1), col, 30, 5, 0.35, 0.5);
+}
+Object.assign(SPELLS, {
+  arrestation(t) {
+    const e = t.enemy || nearestEnemy(t.point, 8) || nearestEnemy(P.pos, 20); if (!e) return;
+    flash(e.pos.clone().setY(e.pos.y + 2), '#fff1c2', 180, 0.5, 24);
+    if (e.type === 'boss') { addEnchant('arrestation', { onTick(dt) { if (e.alive) e.cd += dt * 0.45; } }); floatText(e.pos.clone().setY(e.pos.y + 8), 'Entravé', '#fff1c2'); return; }
+    banish(e, '#fff1c2'); addEnchant('arrestation', { onEnd() { unbanish(e, '#fff1c2'); } });
+  },
+  guerre(t) {
+    addEnchant('guerre', { dur: 15.2, chapters: [
+      () => { flash(P.pos.clone().setY(P.pos.y + 4), '#ff6a2a', 260, 0.7, 40); shake(0.4); for (const e of enemies) if (e.alive && e.pos.distanceTo(P.pos) < 25) { damageEnemy(e, Math.round(25 * t.m), '#ffb070'); burst(e.pos.clone().setY(e.pos.y + 1), '#ff8a2a', 20, 6, 0.4, 0.5); } },
+      () => { for (let i = 0; i < 4; i++) { if (hand[i]) discard.push(hand[i]); hand[i] = draw(); refill[i] = 0; } handKey = ''; ringBurst(P.pos.clone().setY(P.pos.y + 1.5), '#ff6a2a', 30, 6, 0.3, 0.5); },
+      () => SPELLS.devastateur({ ...t, X: 4 }),
+    ] });
+  },
+  dephasage(t) {
+    const gone = [];
+    const phase = () => { const e = enemies.filter(x => x.alive && x.type !== 'boss').sort((a, b) => a.pos.distanceTo(P.pos) - b.pos.distanceTo(P.pos))[0]; if (e && e.pos.distanceTo(P.pos) < 25) { banish(e, '#4fb4ff'); gone.push(e); } };
+    addEnchant('dephasage', { dur: 15.2, chapters: [phase, phase, () => {
+      flash(P.pos.clone().setY(P.pos.y + 4), '#4fb4ff', 300, 0.8, 40); shake(0.5);
+      for (const e of enemies) if (e.alive && e.pos.distanceTo(P.pos) < 25) { if (e.type === 'boss') damageEnemy(e, Math.round(120 * t.m), '#9fdcff'); else killEnemy(e); }
+      for (const a of allies) if (a.creature) a.life = 0;
+    }], onEnd() { gone.forEach(e => unbanish(e, '#4fb4ff')); } });
+  },
+  main(t) {
+    addEnchant('main', { onTick(dt) { P.auraT = 1; if (Math.random() < 0.5) FX.emit(staffTip(), _v2.set(rnd(-1, 1), 1.5, rnd(-1, 1)), pick(['#ff6a2a', '#ffb050']), 0.2, 0.4); }, onEnd() { P.auraT = 0; } });
+    burst(P.pos.clone().setY(P.pos.y + 1.4), '#ff8a2a', 40, 6, 0.35, 0.5); floatText(P.pos.clone().setY(P.pos.y + 3), 'Main à percussion', '#ffb070');
+  },
+});
+function openDeck() {
+  if (state !== 'play') return;
+  const all = [...drawPile, ...discard, ...hand.filter(Boolean)];
+  const cnt = {}; all.forEach(id => cnt[id] = (cnt[id] || 0) + 1);
+  const ids = Object.keys(cnt).sort((a, b) => MANA_ORDER.indexOf(CARDS[a].c) - MANA_ORDER.indexOf(CARDS[b].c) || a.localeCompare(b));
+  const v = DECKV;
+  v.innerHTML = `<div class="dh"><h2>Ton deck · ${all.length} cartes</h2><button class="btn" id="deckClose">Reprendre</button></div><p>Retire les cartes dont tu ne veux plus (8 cartes minimum). Le jeu est en pause.</p><div class="dg">${ids.map(id => `<div class="dc"><div class="card" style="--cc:${COL[CARDS[id].c]}">${cardHTML(id)}</div><div class="dn">×${cnt[id]}</div><button class="rm" data-id="${id}" ${all.length <= 8 ? 'disabled' : ''}>Retirer 1</button></div>`).join('')}</div>`;
+  v.classList.remove('hidden');
+  $('deckClose').onclick = closeDeck;
+  v.querySelectorAll('.rm').forEach(b => b.onclick = () => {
+    const id = b.dataset.id;
+    for (const pile of [drawPile, discard]) { const k = pile.indexOf(id); if (k >= 0) { pile.splice(k, 1); return openDeck(); } }
+    const k = hand.indexOf(id); if (k >= 0) { hand[k] = null; refill[k] = 0.5; handKey = ''; } openDeck();
+  });
+}
+function closeDeck() { DECKV.classList.add('hidden'); }
 function windupEnemy() {
   let best = null, bd = 18;
   for (const e of enemies) {
@@ -1796,7 +1880,7 @@ function summonCap(type) {
 }
 function basicAttack() {
   if (P.atkCd > 0 || !P.alive) return;
-  P.atkCd = P.buffT > 0 ? 0.15 : 0.3;
+  P.atkCd = P.buffT > 0 ? 0.15 : P.auraT > 0 ? 0.2 : 0.3;
   let dir;
   const from = staffTip();
   let target = null;
@@ -1939,6 +2023,7 @@ function finishLink(L, c) {
 function updateEnemies(dt) {
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
+    if (e.jailed) continue;
     if (!e.alive) {
       e.dying -= dt * (e.type === 'boss' ? 0.35 : 1.6);
       e.g.scale.setScalar(Math.max(0.001, e.dying) * (e.type === 'boss' ? 1.15 : 1));
@@ -2210,7 +2295,7 @@ function updatePlayer(dt) {
     if (state === 'play' && (mouseDown)) basicAttack();
   } else if (touchAtk) basicAttack();
   const mv = P.channel ? new V3() : moveVector();
-  const speed = 7.2;
+  const speed = P.auraT > 0 ? 8.3 : 7.2;
   P.buffT = Math.max(0, (P.buffT || 0) - dt);
   if (P.buffT > 0 && Math.random() < 0.4) FX.emit(P.pos.clone().add(_v.set(rnd(-0.7, 0.7), rnd(0.2, 2), rnd(-0.7, 0.7))), _v2.set(0, 1.5, 0), '#ffd27a', 0.18, 0.6);
   if (P.dashT > 0) {
@@ -2385,7 +2470,9 @@ addEventListener('resize', () => {
 let state = 'title', time = 0, timeScale = 1;
 function newGame() {
   for (const L of LANDS) { L.linked = L.id === 'R'; L.gives = L.linked ? 'R' : null; setLandLit(L, L.linked); }
-  P.channel = null; P.buffT = 0;
+  P.channel = null; P.buffT = 0; P.auraT = 0;
+  for (const e of enemies) if (e.jailed) { e.jailed = false; scene.remove(e.g); }
+  enchants.length = 0; renderEnchants();
   mana.W = mana.U = mana.B = mana.G = 0; mana.R = 4;
   barrierUp = true; barrierFade = 1; golemSeen = false; camYaw = 0; bossActive = false; bossPhase2 = false; bossSummons = 0;
   for (const a of allies) scene.remove(a.g); allies.length = 0;
@@ -2395,7 +2482,8 @@ function newGame() {
   Object.assign(P, { hp: P.maxHp, alive: true, loyalty: 3, plusCd: 0, shield: 0, inv: 0, respawn: { x: SPAWN.x, z: SPAWN.z } });
   P.pos.set(SPAWN.x, groundY(SPAWN.x, SPAWN.z) + 0.4, SPAWN.z); P.face = Math.PI; P.vel.set(0, 0, 0);
   resetDeck(); handKey = ''; lastManaKey = '';
-  $('pwSlot').innerHTML = pwCardHTML(false);
+  $('pwSlot').innerHTML = pwCardHTML(false) + '<button id="deckBtn">Deck</button>';
+  $('deckBtn').addEventListener('pointerdown', e => { e.stopPropagation(); openDeck(); });
   $('pwSlot').querySelectorAll('.ab').forEach(el => el.addEventListener('pointerdown', e => { e.stopPropagation(); [pwPlus, pwMinus3, ultimate][+el.dataset.ab](); }));
   stats.spells = 0; stats.deaths = 0; stats.start = performance.now();
   renderObjectives(); renderHand(); renderMana();
@@ -2453,9 +2541,11 @@ $('againBtn').addEventListener('click', () => { $('end').classList.add('hidden')
 newGame();
 camPos.set(0, 30, 90); camLook.set(0, 0, 40);
 let last = performance.now(), frames = 0;
+const CHOICE = $('choice'), DECKV = $('deckView');
 function loop(now) {
   requestAnimationFrame(loop);
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!CHOICE.classList.contains('hidden') || !DECKV.classList.contains('hidden')) dt = 0; // overlays pause the world
   dt *= timeScale; time += dt;
   frames++;
   if (frames === 2) $('loading').textContent = '';
@@ -2477,6 +2567,7 @@ function loop(now) {
     // mana regen
     for (const c of MANA_ORDER) { const n = landsGiving(c); if (n && mana[c] < manaMax(c)) { manaT[c] += dt * n; if (manaT[c] >= MANA_REGEN) { manaT[c] = 0; mana[c]++; } } }
     updateChannel(dt);
+    if (state === 'play') updateEnchants(dt);
     // hand refill
     for (let i = 0; i < 4; i++) if (!hand[i]) { refill[i] -= dt; if (refill[i] <= 0) { hand[i] = draw(); } }
     updateCamera(dt);
