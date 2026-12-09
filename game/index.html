@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Tale of a Planeswalker — Dominaria</title>
+<meta name="claude:search" content="Prototype jouable d'un action-RPG 3D de fantasy dans le navigateur : on incarne un mage voyageur entre les plans qui lance des sorts sous forme de cartes, alimentés par le mana de terres que l'on lie. Décor peint à l'heure dorée, ruines, lac, îles flottantes, ennemis d'huile noire et un boss. Se joue au clavier-souris ou au tactile.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&display=swap">
+<style>
+/* VOICE: épique, grave, lumineux — un récit de mage voyageur
+   IDEA: une carte de sort posée sur un monde peint
+   PICTURE: le monde 3D lui-même, à l'heure dorée
+   COLOUR+TYPE: ivoire/encre sur nuit bleutée, couleurs de mana en accent ; Cinzel + Cormorant
+   LAYOUT: HUD discret aux coins, main de cartes en bas */
+:root{--ink:#f4ecdc;--dim:#b9ad98;--night:#0b0d14;--W:#fff1c2;--U:#4fb4ff;--B:#a77bff;--R:#ff6a2a;--G:#46d17a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--night);color:var(--ink);font:16px/1.4 "Cormorant Garamond",Georgia,serif;touch-action:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<style>
+#title{position:fixed;inset:0;z-index:50;display:flex;align-items:flex-end;justify-content:flex-start;background:#000 url(img/keyart.jpg) center/cover no-repeat;padding:max(6vh,24px) max(6vw,24px) calc(max(8vh,28px) + env(safe-area-inset-bottom))}
+#title::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,6,12,.15),rgba(5,6,12,.05) 40%,rgba(5,6,12,.75)),linear-gradient(0deg,rgba(5,6,12,.85),transparent 55%)}
+#title .box{position:relative;margin-left:auto;max-width:560px;text-align:right}
+#title h1{font:700 clamp(34px,5.6vw,72px)/1.05 Cinzel,serif;margin:0;letter-spacing:.04em;color:#fff6e6;text-shadow:0 0 40px rgba(255,200,120,.45),0 4px 18px #000}
+#title .sub{font:italic 600 clamp(18px,2.4vw,26px)/1.3 "Cormorant Garamond",serif;color:#f1dcc0;margin:.6em 0 1.4em;text-shadow:0 2px 10px #000}
+#title p.lore{font-size:18px;color:#e9dcc6;margin:0 0 1.6em;text-shadow:0 2px 8px #000}
+.btn{font:700 18px Cinzel,serif;letter-spacing:.08em;color:#1a1208;background:linear-gradient(#fff6e2,#e8d6b4);border:0;border-radius:3px;padding:16px 34px;cursor:pointer;box-shadow:0 0 0 1px rgba(255,255,255,.5),0 0 30px rgba(255,210,150,.5);min-height:48px}
+.btn:hover{filter:brightness(1.08)}
+#title .ctrl{margin-top:1.4em;font-size:15px;color:#cdbfa8;text-shadow:0 1px 6px #000}
+#loading{font-size:15px;color:#cdbfa8;margin-top:.8em;min-height:1.2em}
+</style>
+<div id="title">
+  <div class="box">
+    <h1>Tale of a Planeswalker</h1>
+    <div class="sub">Chroniques du Multivers · Plan I : Dominaria</div>
+    <p class="lore">Ton étincelle vient de s'éveiller. Ce plan saigne d'une huile noire qui ne vient pas d'ici. Lie ses terres, apprends ses sorts, et purge le sanctuaire.</p>
+    <button class="btn" id="startBtn">Éveiller l'étincelle</button>
+    <div id="loading">Préparation du plan…</div>
+    <div class="ctrl" id="ctrlHint"></div>
+  </div>
+</div>
+
+<style>
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none;font-family:"Cormorant Garamond",serif}
+#vitals{position:absolute;left:calc(18px + env(safe-area-inset-left));top:calc(14px + env(safe-area-inset-top));width:min(300px,40vw)}
+.bar{height:12px;border-radius:7px;background:rgba(10,10,18,.6);box-shadow:0 0 0 1px rgba(255,255,255,.18) inset;overflow:hidden;position:relative}
+.bar>i{position:absolute;inset:0;width:100%;transform-origin:left;transition:transform .15s}
+#hpBar>i{background:linear-gradient(90deg,#c43a3a,#ff7b5a)}
+#loyBar{height:6px;margin-top:6px}#loyBar>i{background:linear-gradient(90deg,#fff1c2,#4fb4ff,#a77bff,#ff6a2a,#46d17a)}
+#vitals .lbl{font:600 15px "Cormorant Garamond",serif;color:var(--ink);text-shadow:0 1px 4px #000;display:flex;justify-content:space-between;margin-bottom:3px}
+#obj{position:absolute;right:calc(18px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));text-align:right;max-width:min(320px,44vw);text-shadow:0 1px 5px #000}
+#obj h3{font:700 13px Cinzel,serif;letter-spacing:.1em;margin:0 0 4px;color:#e7d6b8}
+#obj div{font-size:16px;color:var(--ink);opacity:.95;margin:2px 0}
+#obj div.done{opacity:.5;text-decoration:line-through}
+#boss{position:absolute;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);width:min(560px,60vw);text-align:center}
+#boss .nm{font:700 clamp(14px,1.8vw,19px) Cinzel,serif;letter-spacing:.06em;color:#f0e2ff;text-shadow:0 0 12px #6a3cff,0 1px 4px #000;margin-bottom:5px}
+#bossBar{height:10px}#bossBar>i{background:linear-gradient(90deg,#3a1a6a,#a77bff,#e8d2ff)}
+#toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);text-align:center;width:min(700px,90vw)}
+.toast{font:italic 600 clamp(17px,2vw,22px)/1.3 "Cormorant Garamond",serif;color:#fff4de;text-shadow:0 0 14px rgba(0,0,0,.9),0 1px 3px #000;opacity:0;transition:opacity .5s;margin:6px 0}
+.toast.on{opacity:1}
+#plane{position:absolute;left:0;right:0;top:34%;text-align:center;opacity:0;transition:opacity 1.4s}
+#plane.on{opacity:1}
+#plane .a{font:700 clamp(44px,8vw,96px)/1 Cinzel,serif;letter-spacing:.12em;color:#fff6e6;text-shadow:0 0 40px rgba(255,200,120,.6),0 4px 20px #000}
+#plane .b{font:italic 600 clamp(18px,2.6vw,28px) "Cormorant Garamond",serif;color:#f1dcc0;text-shadow:0 2px 10px #000;margin-top:.4em}
+#prompt{position:absolute;left:50%;bottom:calc(200px + env(safe-area-inset-bottom));transform:translateX(-50%);font:600 18px "Cormorant Garamond",serif;color:#fff;text-shadow:0 1px 6px #000;text-align:center}
+#prompt .ring{width:220px;height:5px;margin:6px auto 0;border-radius:3px;background:rgba(0,0,0,.5);overflow:hidden}
+#prompt .ring i{display:block;height:100%;width:0;background:#fff}
+#hurt{position:absolute;inset:0;box-shadow:inset 0 0 140px 40px rgba(170,20,30,.0);transition:box-shadow .25s}
+.dmg{position:absolute;font:700 20px Cinzel,serif;color:#fff;text-shadow:0 0 6px #000,0 1px 2px #000;pointer-events:none;white-space:nowrap;will-change:transform}
+.ehp{position:absolute;width:46px;height:5px;margin-left:-23px;border-radius:3px;background:rgba(0,0,0,.6);overflow:hidden}
+.ehp i{position:absolute;inset:0;background:#e8d2ff;transform-origin:left}
+</style>
+<div id="hud" class="hidden">
+  <div id="hurt"></div>
+  <div id="vitals">
+    <div class="lbl"><span>Vie</span><span id="hpTxt">120</span></div>
+    <div class="bar" id="hpBar"><i></i></div>
+    <div class="bar" id="loyBar"><i style="transform:scaleX(0)"></i></div>
+    <div id="pwSlot"></div>
+  </div>
+  <div id="obj"><h3>Quête du plan</h3><div id="objList"></div></div>
+  <div id="boss" class="hidden"><div class="nm">L'Exarque Sans-Visage</div><div class="bar" id="bossBar"><i></i></div></div>
+  <div id="toast"></div>
+  <div id="plane"><div class="a">DOMINARIA</div><div class="b">Les Hautes-Terres de l'Aube</div></div>
+  <div id="prompt" class="hidden"><span id="promptTxt"></span><div class="ring"><i id="promptBar"></i></div></div>
+  <div id="fx"></div>
+</div>
+
+<style>
+#bottom{position:fixed;left:0;right:0;bottom:0;z-index:12;display:flex;flex-direction:column;align-items:center;padding-bottom:calc(14px + env(safe-area-inset-bottom));pointer-events:none}
+#mana{display:flex;gap:10px;margin-bottom:10px;pointer-events:none}
+.mn{display:flex;align-items:center;gap:5px;padding:3px 9px 3px 4px;border-radius:20px;background:rgba(8,9,16,.55);box-shadow:0 0 0 1px rgba(255,255,255,.12) inset;font:700 15px Cinzel,serif;color:#fff}
+.mn b{width:20px;height:20px;border-radius:50%;display:block;box-shadow:0 0 10px currentColor}
+.mn.lock{opacity:.32}.mn.lock b{box-shadow:none}
+.pips{display:flex;gap:3px}.pips i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.15)}.pips i.on{background:currentColor;box-shadow:0 0 6px currentColor}
+#hand{display:flex;gap:10px;pointer-events:auto}
+.card{position:relative;width:96px;height:134px;border-radius:7px;overflow:hidden;cursor:pointer;background:#111;box-shadow:0 6px 18px rgba(0,0,0,.6),0 0 0 2px var(--cc,#555);transition:transform .18s,filter .2s,opacity .2s}
+.card:hover{transform:translateY(-10px) scale(1.05)}
+.card img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.card::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.88) 6%,rgba(0,0,0,0) 48%,rgba(0,0,0,0) 78%,rgba(0,0,0,.55))}
+.card .nm{position:absolute;left:6px;right:6px;bottom:6px;z-index:1;font:700 12px/1.1 Cinzel,serif;color:#fff;text-shadow:0 1px 3px #000}
+.card .ty{position:absolute;left:6px;bottom:30px;z-index:1;font:italic 600 12px "Cormorant Garamond",serif;color:#e6d8c0}
+.card .cost{position:absolute;right:5px;top:5px;z-index:1;display:flex;gap:2px}
+.card .cost i{width:14px;height:14px;border-radius:50%;background:var(--cc);box-shadow:0 0 0 1px rgba(0,0,0,.6),0 0 6px var(--cc)}
+.card .key{position:absolute;left:6px;top:5px;z-index:1;font:700 13px Cinzel,serif;color:#fff;text-shadow:0 1px 3px #000}
+.card.poor{filter:grayscale(.75) brightness(.55)}
+.card.empty{opacity:0;transform:translateY(30px) scale(.9);pointer-events:none}
+.card.nope{animation:nope .3s}
+@keyframes nope{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+#tip{position:fixed;z-index:40;max-width:240px;padding:8px 11px;border-radius:5px;background:rgba(8,9,16,.92);box-shadow:0 0 0 1px rgba(255,255,255,.15);font-size:16px;color:var(--ink);pointer-events:none}
+#tip b{font:700 14px Cinzel,serif;display:block;margin-bottom:2px}
+#deckInfo{position:fixed;z-index:12;right:calc(18px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom));font:600 15px "Cormorant Garamond",serif;color:#d9ccb6;text-shadow:0 1px 4px #000;text-align:right;pointer-events:none}
+#deckInfo kbd{font:700 12px Cinzel,serif;padding:1px 5px;border-radius:3px;background:rgba(255,255,255,.12)}
+</style>
+<div id="bottom" class="hidden">
+  <div id="mana"></div>
+  <div id="hand"></div>
+</div>
+<div id="deckInfo" class="hidden"></div>
+<div id="tip" class="hidden"></div>
+
+<style>
+#touch{position:fixed;inset:0;z-index:11;pointer-events:none}
+#joy{position:absolute;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;background:rgba(255,255,255,.07);box-shadow:0 0 0 2px rgba(255,255,255,.18) inset;display:none}
+#joy i{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,255,255,.28)}
+.tb{position:absolute;pointer-events:auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 12px Cinzel,serif;color:#fff;text-shadow:0 1px 3px #000;background:rgba(10,12,22,.5);box-shadow:0 0 0 2px rgba(255,255,255,.25) inset}
+#bAtk{width:92px;height:92px;right:calc(22px + env(safe-area-inset-right));bottom:calc(30px + env(safe-area-inset-bottom));background:radial-gradient(circle,rgba(255,240,200,.35),rgba(10,12,22,.55));font-size:13px}
+#bDash{width:60px;height:60px;right:calc(126px + env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom))}
+#bUlt{width:60px;height:60px;right:calc(40px + env(safe-area-inset-right));bottom:calc(134px + env(safe-area-inset-bottom))}
+#bUlt.ready{box-shadow:0 0 0 2px #fff inset,0 0 22px #fff1c2}
+#bLink{width:74px;height:74px;right:calc(130px + env(safe-area-inset-right));bottom:calc(102px + env(safe-area-inset-bottom));background:rgba(255,240,200,.25)}
+body.touch #hand{gap:7px}
+body.touch .card{width:66px;height:92px}
+body.touch .card .ty{display:none}
+body.touch .card .nm{font-size:10px}
+body.touch .card:hover{transform:none}
+body.touch #bottom{align-items:center;padding-right:180px;padding-left:150px}
+body.touch #deckInfo{display:none}
+body.touch #prompt{bottom:calc(140px + env(safe-area-inset-bottom))}
+#rotate{position:fixed;inset:0;z-index:60;background:rgba(5,6,12,.92);display:none;align-items:center;justify-content:center;text-align:center;padding:30px;font:600 22px "Cormorant Garamond",serif}
+@media (orientation:portrait){body.touch.playing #rotate{display:flex}}
+</style>
+<div id="touch" class="hidden">
+  <div id="joy"><i></i></div>
+  <div class="tb" id="bAtk">Trait</div>
+  <div class="tb" id="bDash">Esquive</div>
+  <div class="tb" id="bUlt">Ultime</div>
+  <div class="tb hidden" id="bLink">Lier</div>
+</div>
+<div id="rotate">Tourne ton téléphone à l'horizontale pour jouer.</div>
+
+<style>
+#reveal{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;opacity:0;transition:opacity .5s}
+#reveal.on{opacity:1}
+#reveal h2{font:700 clamp(18px,2.4vw,26px) Cinzel,serif;letter-spacing:.08em;color:#fff;text-shadow:0 0 20px var(--rc),0 2px 8px #000;margin:0 0 18px}
+#reveal .row{display:flex;gap:16px}
+#reveal .card{width:150px;height:210px;animation:rise .7s both}
+#reveal .card .nm{font-size:16px}#reveal .card .ty{font-size:15px;bottom:40px}
+@keyframes rise{from{transform:translateY(40px) scale(.8);opacity:0}}
+#end{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:#05060c url(img/keyart.jpg) center/cover;text-align:center;padding:30px}
+#end::before{content:"";position:absolute;inset:0;background:rgba(5,6,12,.72);backdrop-filter:blur(3px)}
+#end .box{position:relative;max-width:620px}
+#end h2{font:700 clamp(34px,6vw,64px)/1.05 Cinzel,serif;margin:0 0 .3em;color:#fff6e6;text-shadow:0 0 30px rgba(255,200,120,.5)}
+#end p{font-size:20px;color:#eadcc5;margin:.4em 0}
+#end .next{font:700 16px Cinzel,serif;letter-spacing:.1em;color:#c9b6ff;margin:1.4em 0}
+#end .stats{font-size:17px;color:#cdbfa8;margin-bottom:1.6em}
+#fade{position:fixed;inset:0;z-index:45;background:#fff;opacity:0;pointer-events:none;transition:opacity .8s}
+</style>
+<div id="reveal"><h2 id="revealTitle"></h2><div class="row" id="revealRow"></div></div>
+<div id="end" class="hidden"><div class="box">
+  <h2 id="endTitle">Dominaria respire</h2>
+  <p id="endText">L'Exarque s'est dissous dans la terre. Mais l'huile noire ne vient pas d'ici : elle a suivi une piste entre les plans.</p>
+  <div class="next">Prochain plan : Innistrad — bientôt</div>
+  <div class="stats" id="endStats"></div>
+  <button class="btn" id="againBtn">Rejouer</button>
+</div></div>
+
+<style>
+#choice{position:fixed;inset:0;z-index:35;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,6,12,.72);backdrop-filter:blur(3px);padding:24px;text-align:center}
+#choice h2{font:700 clamp(22px,3vw,32px) Cinzel,serif;margin:0;color:#fff6e6}
+#choice p{margin:0;font-size:18px;color:#e6d8c0;max-width:640px}
+#choice .opts{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+#choice .opt{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:200px;min-height:120px;padding:16px 18px;border-radius:10px;border:0;cursor:pointer;background:rgba(20,22,34,.9);box-shadow:0 0 0 2px var(--cc) inset,0 0 24px color-mix(in srgb,var(--cc) 40%,transparent);color:#fff;font:700 16px Cinzel,serif}
+#choice .opt b{width:30px;height:30px;border-radius:50%;background:var(--cc);box-shadow:0 0 14px var(--cc)}
+#choice .opt small{font:italic 600 15px "Cormorant Garamond",serif;color:#d9ccb6}
+#choice .cards{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+#choice .pickc{width:170px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:8px;transition:transform .18s}
+#choice .pickc:hover{transform:translateY(-8px)}
+#choice .pickc .card{width:150px;height:210px}#choice .pickc .card:hover{transform:none}
+#choice .pickc .nm{font-size:15px}#choice .pickc .ty{font-size:14px;bottom:40px}
+#choice .pickc .gm{font-size:15px;line-height:1.25;color:#f3e8d4;text-align:center}
+.card .cost i.gen{display:flex;align-items:center;justify-content:center;background:#cfc6b6;color:#1a1208;font:700 10px Cinzel,serif;box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.card .cost i{background:var(--cc)}
+.card .rar{position:absolute;right:6px;bottom:30px;z-index:1;width:8px;height:8px;border-radius:50%}
+.rC{background:#1b1b1b;box-shadow:0 0 0 1px #888}.rU{background:#b8c4cc}.rR{background:#d8b45a}.rM{background:#e2672c}
+#tip i{display:block;font-size:14px;color:#cdbfa8;margin-bottom:4px}#tip .tr{display:block;margin-top:6px;font-size:14px;color:#9fd0ff}
+.mn.bonus{font:600 14px "Cormorant Garamond",serif;color:#e6d8c0;padding:3px 10px}
+</style>
+<div id="choice" class="hidden"></div>
+
+<style>
+#creator{position:fixed;inset:0;z-index:55;background:#05060c url(img/backdrop.jpg) center/cover;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto}
+#creator::before{content:"";position:fixed;inset:0;background:rgba(5,6,12,.72)}
+#creator .cw{position:relative;display:flex;gap:40px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:1000px}
+#creator .cl{width:min(460px,92vw);display:flex;flex-direction:column;gap:8px}
+#creator h2{font:700 clamp(26px,3.4vw,40px) Cinzel,serif;margin:0 0 6px;color:#fff6e6}
+#creator label{font:700 15px Cinzel,serif;color:#e6d8c0;margin-top:8px;display:block}
+#creator .nmrow{display:flex;gap:8px;margin-top:6px}
+#creator input{flex:1;min-height:44px;padding:0 14px;border-radius:8px;border:0;background:rgba(255,255,255,.1);box-shadow:0 0 0 1px rgba(255,255,255,.25) inset;color:#fff;font:600 20px "Cormorant Garamond",serif}
+#creator .nmrow button{width:48px;min-height:44px;border-radius:8px;border:0;background:rgba(255,255,255,.12);font-size:20px;cursor:pointer}
+#creator .seg{display:flex;gap:8px}
+#creator .seg button{flex:1;min-height:44px;border-radius:8px;border:0;cursor:pointer;background:rgba(255,255,255,.08);color:#e6d8c0;font:700 16px Cinzel,serif;box-shadow:0 0 0 1px rgba(255,255,255,.2) inset}
+#creator .seg button.on{background:rgba(255,217,138,.2);color:#fff;box-shadow:0 0 0 2px #ffd98a inset}
+#creator .faces{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+#creator .faces button{padding:0;border:0;border-radius:8px;overflow:hidden;cursor:pointer;aspect-ratio:3/4;opacity:.6;box-shadow:0 0 0 1px rgba(255,255,255,.2);transition:opacity .15s,transform .15s}
+#creator .faces button:hover{opacity:.9}
+#creator .faces button.on{opacity:1;box-shadow:0 0 0 3px #ffd98a,0 0 18px rgba(255,217,138,.5);transform:translateY(-3px)}
+#creator .faces img{width:100%;height:100%;object-fit:cover;display:block}
+#creator .sparks{display:flex;gap:12px}
+#creator .sparks button{width:40px;height:40px;border-radius:50%;border:0;cursor:pointer;background:var(--sc);box-shadow:0 0 10px var(--sc);opacity:.65}
+#creator .sparks button.on{opacity:1;box-shadow:0 0 0 3px #05060c,0 0 0 5px #fff,0 0 22px var(--sc)}
+#creator .cr{display:flex;flex-direction:column;align-items:center;gap:20px}
+.pwc{display:flex;gap:10px;align-items:flex-start;width:300px;padding:8px;border-radius:10px;background:linear-gradient(160deg,rgba(30,26,22,.9),rgba(10,10,16,.88));box-shadow:0 0 0 1px rgba(255,255,255,.12) inset,0 0 0 2px color-mix(in srgb,var(--sc) 60%,transparent),0 6px 18px rgba(0,0,0,.5);color:#fff;pointer-events:auto}
+.pwc .ph{position:relative;flex:none;width:58px;height:76px}
+.pwc .ph img{width:100%;height:100%;object-fit:cover;border-radius:6px;box-shadow:0 0 0 1px var(--sc)}
+.pwc .loy{position:absolute;left:50%;bottom:-10px;transform:translateX(-50%);width:30px;height:30px;display:flex;align-items:center;justify-content:center;font:700 16px Cinzel,serif;color:#1a1208;background:var(--sc);clip-path:polygon(50% 100%,0 70%,0 0,100% 0,100% 70%);box-shadow:0 0 10px var(--sc)}
+.pwc .loy.pop{animation:pop .35s}
+@keyframes pop{50%{transform:translateX(-50%) scale(1.35)}}
+.pwc .pb{flex:1;min-width:0}
+.pwc .pn{font:700 16px Cinzel,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pwc .pt{font:italic 600 13px "Cormorant Garamond",serif;color:#cdbfa8;margin-bottom:4px}
+.pwc .ab{position:relative;display:flex;align-items:center;gap:6px;min-height:22px;font-size:14px;cursor:pointer;border-radius:4px;overflow:hidden}
+.pwc .ab b{flex:none;width:28px;text-align:center;font:700 12px Cinzel,serif;color:#1a1208;background:#d9ccb6;border-radius:3px;padding:2px 0}
+.pwc .ab span{flex:1;min-width:0}.pwc .ab em{font-style:normal;font-weight:600;color:#f3e8d4}
+.pwc .ab kbd{flex:none;font:700 11px Cinzel,serif;color:#cdbfa8;padding:1px 5px;border-radius:3px;box-shadow:0 0 0 1px rgba(255,255,255,.25) inset}
+.pwc .ab .cd{position:absolute;inset:0;background:rgba(0,0,0,.55);transform-origin:left;transform:scaleX(0);pointer-events:none}
+.pwc .ab.off{opacity:.45}.pwc .ab.ready b{background:var(--sc);box-shadow:0 0 10px var(--sc)}
+.pwc.big{width:min(360px,90vw);padding:14px;gap:14px}
+.pwc.big .ph{width:110px;height:146px}.pwc.big .loy{width:38px;height:38px;font-size:20px;bottom:-14px}
+.pwc.big .pn{font-size:22px}.pwc.big .pt{font-size:15px;margin-bottom:8px}
+.pwc.big .ab{align-items:flex-start;margin-bottom:6px;cursor:default}.pwc.big .ab small{display:block;font-size:13px;color:#cdbfa8;line-height:1.2}
+#pwSlot{margin-top:10px}
+body.touch #pwSlot .pwc{width:230px}body.touch #pwSlot .ab em{font-size:12px}body.touch #pwSlot kbd{display:none}
+</style>
+<div id="creator" class="hidden"></div>
+<div id="fade"></div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>

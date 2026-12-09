@@ -1,0 +1,4 @@
+.hf
+*.glb
+__pycache__/
+shots/
