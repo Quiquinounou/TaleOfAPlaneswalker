@@ -18,6 +18,7 @@ def pip(txt, out, model, spk=None, ls=1.0):
     subprocess.run(cmd, input=txt.encode(), capture_output=True)
 VOICES = {  # validated 10/12 by Quentin
     'danitha': (lambda t, o: kok(t, o, (('ff_siwis', 0.7), ('af_bella', 0.3)), 1.0), 'loudnorm=I=-16:TP=-1.5'),
+    'jaya': (lambda t, o: kok(t, o, (('ff_siwis', 0.6), ('af_sarah', 0.4)), 0.9), 'rubberband=pitch=0.8909:formant=preserved,loudnorm=I=-16:TP=-1.5'),
     'aron': (lambda t, o: pip(t, o, 'fr_FR-gilles-low', None, 1.1), 'rubberband=pitch=0.8909,lowpass=f=3200,acrusher=bits=12:mix=0.15,aecho=0.8:0.6:60|120:0.35|0.2,loudnorm=I=-16:TP=-1.5'),
 }
 src = open(os.path.join(ROOT, 'game', 'game.js'), encoding='utf-8').read()

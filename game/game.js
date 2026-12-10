@@ -2226,7 +2226,7 @@ function nextLine() {
   dlg.typing = setInterval(() => { k += 2; txt.textContent = dlg.full.slice(0, k); if (k >= dlg.full.length) { clearInterval(dlg.typing); dlg.typing = null; } }, 22);
 }
 // voiced lines (tools/voices.py): vo/<who>_<djb2 of the line>.mp3
-const VOICED = new Set(['danitha', 'aron']);
+const VOICED = new Set(['danitha', 'aron', 'jaya']);
 let voiceEl = null;
 function vkey(t) { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(16).padStart(8, '0'); }
 function playVoice(who, line) {
