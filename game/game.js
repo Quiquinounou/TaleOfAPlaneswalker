@@ -2217,12 +2217,22 @@ function nextLine() {
   const box = $('dlg'), txt = box.querySelector('.tx');
   if (dlg.typing) { clearInterval(dlg.typing); dlg.typing = null; txt.textContent = dlg.full; return; } // first tap finishes the line
   dlg.i++;
-  if (dlg.i >= dlg.lines.length) { const cb = dlg.onDone; dlg = null; box.classList.add('hidden'); cb && cb(); return; }
+  if (dlg.i >= dlg.lines.length) { if (voiceEl) { voiceEl.pause(); voiceEl = null; } const cb = dlg.onDone; dlg = null; box.classList.add('hidden'); cb && cb(); return; }
   const [who, line] = dlg.lines[dlg.i], W = who === 'me' ? { name: hero.name, img: heroPortrait(), col: hero.spark } : WHO[who];
   box.querySelector('.pt').src = W.img; box.querySelector('.nm').textContent = W.name; box.style.setProperty('--dc', W.col);
   box.classList.toggle('me', who === 'me');
+  playVoice(who, line);
   dlg.full = line.replace(/\{name\}/g, hero.name); txt.textContent = ''; let k = 0;
   dlg.typing = setInterval(() => { k += 2; txt.textContent = dlg.full.slice(0, k); if (k >= dlg.full.length) { clearInterval(dlg.typing); dlg.typing = null; } }, 22);
+}
+// voiced lines (tools/voices.py): vo/<who>_<djb2 of the line>.mp3
+const VOICED = new Set(['danitha', 'aron']);
+let voiceEl = null;
+function vkey(t) { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(16).padStart(8, '0'); }
+function playVoice(who, line) {
+  if (voiceEl) { voiceEl.pause(); voiceEl = null; }
+  if (!VOICED.has(who)) return;
+  voiceEl = new Audio(`vo/${who}_${vkey(line)}.mp3`); voiceEl.volume = Math.min(1, AUD.vol.sfx * 1.15); voiceEl.play().catch(() => {});
 }
 $('dlg').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); nextLine(); });
 
