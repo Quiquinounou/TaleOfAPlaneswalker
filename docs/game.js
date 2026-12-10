@@ -199,7 +199,7 @@ const GLB = {}, CLIPS = {};
     } catch (e) { console.warn('model', k, e); $('loading').textContent = 'Modèle ' + k + ' indisponible : ' + e.message; }
   };
   $('startBtn').disabled = true; $('loading').textContent = 'Chargement des modèles…';
-  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json')]);
+  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha.gltf.json'), load('npcJaya', 'models/npc_jaya.gltf.json')]);
   try { const c = await (await fetch('models/clip_run.json')).json(); CLIPS.run = c; } catch (e) { console.warn('clip', e); }
   $('startBtn').disabled = false;
 }
@@ -2238,7 +2238,12 @@ $('dlg').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDe
 
 // NPC bodies: the hero rig, re-tinted, until they get their own models
 const NPCS = {};
-function makeNPC(id, x, z, tint, scale = 1) {
+function makeNPC(id, x, z, tint, scale = 1, own = null) {
+  if (own) { // own static model (TRELLIS): stands, breathes, turns toward the player
+    const g = new THREE.Group(), body = prepModel(own, 2.25 * scale); g.add(body); g.position.set(x, groundY(x, z), z); scene.add(g);
+    const mark = document.createElement('div'); mark.className = 'qmark'; $('fx').appendChild(mark);
+    const n = { id, g, body, mark, face: 0, still: true }; NPCS[id] = n; return n;
+  }
   const src = GLB.heroF || GLB.heroH; if (!src) return null;
   const r = makeRig(src, 2.25 * scale);
   r.model.traverse(o => { if (o.isMesh) { o.material.color = new THREE.Color(tint); o.material.emissive = new THREE.Color(tint); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.55; } });
@@ -2290,8 +2295,8 @@ function updateNPCs(dt) {
     // look at the player when close, otherwise idle
     const want = d < 14 ? Math.atan2(P.pos.x - p.x, P.pos.z - p.z) : n.face;
     n.g.rotation.y = lerpAngle(n.g.rotation.y, want, dt * 3);
-    gaitState(n.st, dt, _v3.set(0, 0, 0), n.g.rotation.y, { t: time + n.id.length });
-    animHumanoid(n.r, dt, n.st);
+    if (n.still) { const b = Math.sin(time * 1.6 + n.id.length) * 0.012; n.body.scale.y = n.body.scale.x * (1 + b); n.body.rotation.z = Math.sin(time * 0.6 + n.id.length) * 0.015; }
+    else { gaitState(n.st, dt, _v3.set(0, 0, 0), n.g.rotation.y, { t: time + n.id.length }); animHumanoid(n.r, dt, n.st); }
     const wants = npcWants(id);
     const s = toScreen(_v2.copy(p).setY(p.y + 2.9));
     n.mark.style.display = wants && s.vis && n.g.visible ? 'block' : 'none';
@@ -2898,8 +2903,8 @@ function newGame() {
   resetDeck(); handKey = ''; lastManaKey = '';
   useHeroBody();
   Q = 0; dlg = null; $('dlg').classList.add('hidden');
-  if (!NPCS.danitha) { makeNPC('danitha', SPAWN.x + 5, SPAWN.z - 7, '#f4ecd8'); makeNPC('jaya', -15, 61, '#ff9a6a', 0.97); }
-  placeNPC('danitha', SPAWN.x + 5, SPAWN.z - 7); placeNPC('jaya', -15, 61);
+  if (!NPCS.danitha) { makeNPC('danitha', SPAWN.x + 5, SPAWN.z - 7, '#f4ecd8', 1, GLB.npcDanitha); makeNPC('jaya', -20, 55, '#ff9a6a', 0.97, GLB.npcJaya); }
+  placeNPC('danitha', SPAWN.x + 5, SPAWN.z - 7); placeNPC('jaya', -20, 55);
   $('pwSlot').innerHTML = pwCardHTML(false) + '<button id="deckBtn">Deck</button>';
   $('deckBtn').addEventListener('pointerdown', e => { e.stopPropagation(); openDeck(); });
   $('pwSlot').querySelectorAll('.ab').forEach(el => el.addEventListener('pointerdown', e => { e.stopPropagation(); [pwPlus, pwMinus3, ultimate][+el.dataset.ab](); }));
