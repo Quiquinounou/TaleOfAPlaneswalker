@@ -229,6 +229,8 @@ function fbm(x, z, o = 4) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < o; i+
 
 const WATER_Y = -1.15;
 const LAKE = { x: 62, z: -8, r: 19 };
+const ISLET = { x: 55, z: -3, r: 8, bx: 37, bz: 11 }; // the Island land sits on an islet, reached by a sandbar from the north-west shore
+function distSeg(x, z, ax, az, bx, bz) { const vx = bx - ax, vz = bz - az, t = clamp(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0, 1); return Math.hypot(x - ax - vx * t, z - az - vz * t); }
 const ARENA = { x: 0, z: -60, r: 17 };
 const SPAWN = { x: 0, z: 56 };
 const BOUND = 93;
@@ -236,7 +238,7 @@ const GOLEM = { x: 36, z: 44, rot: -0.78 };
 const LANDS = [
   { id: 'R', name: 'Montagne', x: -10, z: 64, linked: true },
   { id: 'W', name: 'Plaine', x: -58, z: 6, linked: false },
-  { id: 'U', name: 'Île', x: 42, z: 14, linked: false },
+  { id: 'U', name: 'Île', x: 55, z: -3, linked: false },
 ];
 
 function H(x, z) {
@@ -248,6 +250,9 @@ function H(x, z) {
   const dl = Math.hypot(x - LAKE.x, z - LAKE.z);
   const tl = 1 - sstep(LAKE.r - 7, LAKE.r + 9, dl);
   h = lerp(h, -3.4, tl);
+  const di = Math.hypot(x - ISLET.x, z - ISLET.z);
+  h = lerp(h, 0.9 + (fbm(x * 0.2, z * 0.2, 2) - 0.5) * 0.8, 1 - sstep(ISLET.r - 2, ISLET.r + 2.5, di));
+  h = Math.max(h, lerp(h, -0.55 + (fbm(x * 0.3 + 7, z * 0.3, 2) - 0.5) * 0.3, 1 - sstep(1.6, 3.4, distSeg(x, z, ISLET.x, ISLET.z, ISLET.bx, ISLET.bz))));
   const da = Math.hypot(x - ARENA.x, z - ARENA.z);
   const ta = 1 - sstep(ARENA.r + 1, ARENA.r + 12, da);
   h = lerp(h, 2.4, ta);
@@ -451,9 +456,12 @@ const OILU = { mask: { value: null }, sunV: { value: new THREE.Vector3() }, time
 // =====================================================================
 const waterMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { uTime: { value: 0 }, uSun: { value: SUN_DIR }, uDeep: { value: new THREE.Color('#1d4a63') }, uShal: { value: new THREE.Color('#6eb0b6') }, uSky: { value: new THREE.Color('#f7dcaa') }, uFog: { value: FOG_COLOR }, uFogD: { value: 0.0078 }, uC: { value: new THREE.Vector2(LAKE.x, LAKE.z) } },
+  uniforms: { uTime: { value: 0 }, uSun: { value: SUN_DIR }, uDeep: { value: new THREE.Color('#1d4a63') }, uShal: { value: new THREE.Color('#6eb0b6') }, uSky: { value: new THREE.Color('#f7dcaa') }, uFog: { value: FOG_COLOR }, uFogD: { value: 0.0078 }, uC: { value: new THREE.Vector2(LAKE.x, LAKE.z) }, uI: { value: new THREE.Vector4(ISLET.x, ISLET.z, ISLET.bx, ISLET.bz) } },
   vertexShader: `varying vec3 vW; varying float vFogDepth; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vec4 mv = viewMatrix*w; vFogDepth = -mv.z; gl_Position = projectionMatrix*mv; }`,
-  fragmentShader: `uniform float uTime,uFogD; uniform vec3 uSun,uDeep,uShal,uSky,uFog; uniform vec2 uC; varying vec3 vW; varying float vFogDepth;
+  fragmentShader: `uniform float uTime,uFogD; uniform vec3 uSun,uDeep,uShal,uSky,uFog; uniform vec2 uC; uniform vec4 uI; varying vec3 vW; varying float vFogDepth;
+  float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+  float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hs(i),hs(i+vec2(1,0)),f.x), mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x), f.y); }
+  float seg(vec2 p, vec2 a, vec2 b){ vec2 v=b-a; float t=clamp(dot(p-a,v)/dot(v,v),0.0,1.0); return length(p-a-v*t); }
   float h(vec2 p){ return sin(p.x*0.9+uTime*1.3)*0.5 + sin(p.y*1.1-uTime*1.1)*0.5 + sin((p.x+p.y)*2.3+uTime*2.1)*0.25 + sin((p.x-p.y)*3.7-uTime*2.7)*0.12; }
   void main(){
     vec2 p = vW.xz;
@@ -461,11 +469,20 @@ const waterMat = new THREE.ShaderMaterial({
     vec3 V = normalize(cameraPosition - vW);
     float fres = pow(1.0 - max(dot(n,V),0.0), 3.0);
     float d = length(p-uC);
-    vec3 c = mix(uDeep, uShal, smoothstep(6.0, 24.0, d));
+    // depth: deep in the middle, shallow toward the shore, the islet and its sandbar
+    float sh = max(smoothstep(6.0, 24.0, d), max(1.0 - smoothstep(7.0, 14.0, length(p - uI.xy)), 1.0 - smoothstep(2.5, 7.0, seg(p, uI.xy, uI.zw))));
+    vec3 c = mix(uDeep, uShal, sh);
+    // dark weed patches and drifting light caustics in the shallows
+    float wn = vn(p*0.18 + vec2(uTime*0.02, 0.0)) * vn(p*0.45 - vec2(0.0, uTime*0.03));
+    c *= 1.0 - 0.28 * smoothstep(0.25, 0.55, wn) * (1.0 - sh*0.5);
+    vec2 q = p*0.55 + vec2(sin(uTime*0.4), cos(uTime*0.33));
+    float ca = abs(sin(q.x*2.1 + vn(q*1.7)*5.0 + uTime*0.9)) * abs(sin(q.y*1.9 + vn(q*1.3+3.0)*5.0 - uTime*0.7));
+    c += vec3(0.75,0.95,0.85) * pow(1.0 - ca, 6.0) * 0.32 * sh;
     c = mix(c, uSky, fres*0.75);
     vec3 R = reflect(-V, n); float sp = pow(max(dot(R,uSun),0.0), 120.0);
     c += vec3(1.0,0.9,0.7)*sp*3.0;
-    float foam = smoothstep(23.0, 25.5, d) * (0.5+0.5*sin(d*3.0-uTime*2.0));
+    float di = min(length(p - uI.xy) - 6.2, seg(p, uI.xy, uI.zw) - 2.2);
+    float foam = max(smoothstep(23.0, 25.5, d), 1.0 - smoothstep(0.0, 1.6, di)) * (0.5+0.5*sin(max(d, 30.0 - di*6.0)*3.0-uTime*2.0)) * (0.6 + 0.4*vn(p*0.8 + uTime*0.2));
     c = mix(c, vec3(1.0,0.97,0.9), foam*0.35);
     float fogF = 1.0 - exp(-uFogD*uFogD*vFogDepth*vFogDepth);
     c = mix(c, uFog, fogF);
@@ -476,6 +493,23 @@ const waterMat = new THREE.ShaderMaterial({
   const w = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r + 9, 72), waterMat);
   w.rotation.x = -Math.PI / 2; w.position.set(LAKE.x, WATER_Y, LAKE.z); w.renderOrder = 2;
   scene.add(w);
+  // lily pads with a few flowers, reeds along the shore
+  const padM = new THREE.MeshStandardMaterial({ color: '#4f8a3a', roughness: 0.6, side: THREE.DoubleSide }), florM = new THREE.MeshStandardMaterial({ color: '#f3d6e8', emissive: '#4a2a3a', roughness: 0.5 });
+  const padG = new THREE.CircleGeometry(0.55, 14, 0.35, Math.PI * 2 - 0.35); padG.rotateX(-Math.PI / 2);
+  for (let i = 0; i < 70; i++) {
+    const a = rnd(0, 6.28), r = rnd(9, 22), x = LAKE.x + Math.cos(a) * r, z = LAKE.z + Math.sin(a) * r;
+    if (H(x, z) > WATER_Y - 0.15) continue;
+    const pad = new THREE.Mesh(padG, padM); pad.position.set(x, WATER_Y + 0.03, z); pad.rotation.y = rnd(0, 6.28); pad.scale.setScalar(rnd(0.7, 1.5)); pad.renderOrder = 3; scene.add(pad);
+    if (Math.random() < 0.18) { const f = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), florM); f.scale.y = 0.7; f.position.set(0.1, 0.08, 0); pad.add(f); }
+  }
+  const reedM = new THREE.MeshStandardMaterial({ color: '#7a8f4a', roughness: 0.8 }), reedG = new THREE.ConeGeometry(0.05, 1.8, 4); reedG.translate(0, 0.9, 0);
+  const reeds = new THREE.InstancedMesh(reedG, reedM, 1500), o3 = new THREE.Object3D(); let nR = 0;
+  for (let i = 0; i < 400 && nR < 1495; i++) {
+    const a = rnd(0, 6.28), r = rnd(5, 27), x = LAKE.x + Math.cos(a) * r, z = LAKE.z + Math.sin(a) * r, y = H(x, z);
+    if (y < WATER_Y - 0.5 || y > WATER_Y + 0.6) continue;
+    for (let k = 0; k < 5; k++) { o3.position.set(x + rnd(-0.5, 0.5), Math.max(y, WATER_Y - 0.3), z + rnd(-0.5, 0.5)); o3.rotation.set(rnd(-0.2, 0.2), 0, rnd(-0.2, 0.2)); o3.scale.set(1, rnd(0.6, 1.3), 1); o3.updateMatrix(); reeds.setMatrixAt(nR++, o3.matrix); }
+  }
+  reeds.count = nR; scene.add(reeds);
 }
 
 // =====================================================================
@@ -1719,7 +1753,7 @@ function populate() {
   enemies.length = 0;
   spawnEnemy('crawler', 5, 33, 't'); spawnEnemy('crawler', -6, 29, 't');
   for (const [t, x, z] of [['crawler', -47, 17], ['crawler', -52, 1], ['crawler', -62, 17], ['preacher', -66, 6], ['preacher', -50, -6]]) spawnEnemy(t, x, z, 'W');
-  for (const [t, x, z] of [['crawler', 37, 5], ['crawler', 50, 20], ['preacher', 52, 6], ['preacher', 34, 22], ['crawler', 44, 2]]) spawnEnemy(t, x, z, 'U');
+  for (const [t, x, z] of [['crawler', 40, 8], ['crawler', 46, 4], ['preacher', 56, 1], ['preacher', 52, -7], ['crawler', 59, -4]]) spawnEnemy(t, x, z, 'U');
   for (const [t, x, z] of [['crawler', -20, -12], ['crawler', 22, -14], ['preacher', 2, -24], ['crawler', 4, -28]]) spawnEnemy(t, x, z, 'm');
 }
 let boss = null, bossActive = false;
@@ -2528,7 +2562,7 @@ function updateEnemies(dt) {
     e.pos.addScaledVector(move, dt); e.pos.addScaledVector(e.kb, dt); e.kb.multiplyScalar(Math.exp(-dt * 6));
     pushOut(e.pos, e.r);
     // keep out of lake & closed arena
-    const dl = Math.hypot(e.pos.x - LAKE.x, e.pos.z - LAKE.z); if (dl < LAKE.r - 2) { e.pos.x = LAKE.x + (e.pos.x - LAKE.x) / dl * (LAKE.r - 2); e.pos.z = LAKE.z + (e.pos.z - LAKE.z) / dl * (LAKE.r - 2); }
+    const dl = Math.hypot(e.pos.x - LAKE.x, e.pos.z - LAKE.z); if (dl < LAKE.r - 2 && H(e.pos.x, e.pos.z) < WATER_Y + 0.3) { e.pos.x = LAKE.x + (e.pos.x - LAKE.x) / dl * (LAKE.r - 2); e.pos.z = LAKE.z + (e.pos.z - LAKE.z) / dl * (LAKE.r - 2); }
     if (barrierUp) { const da = Math.hypot(e.pos.x - ARENA.x, e.pos.z - ARENA.z); if (da < ARENA.r + 3) { e.pos.x = ARENA.x + (e.pos.x - ARENA.x) / da * (ARENA.r + 3); e.pos.z = ARENA.z + (e.pos.z - ARENA.z) / da * (ARENA.r + 3); } }
     e.pos.y = H(e.pos.x, e.pos.z);
     if (e.state !== 'lunge') e.g.rotation.y = lerpAngle(e.g.rotation.y, e.face, dt * 8);
