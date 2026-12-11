@@ -1,5 +1,5 @@
 // network first (always the latest version when online), cache as fallback (offline)
-const C = 'tap-ab34dbee0b';
+const C = 'tap-ca9d248906';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

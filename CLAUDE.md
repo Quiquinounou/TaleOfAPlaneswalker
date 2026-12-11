@@ -9,3 +9,4 @@
 - Quentin valide les sons et musiques dans un lecteur avant intégration.
 - Backlog et décisions : docs du projet claude.ai « Créateur De Jeu » (`claude/etincelle-backlog.md`).
 - Site GitHub Pages (appli installable, comme Abracadabeer) : `docs/`, construit par `python3 tools/mksite.py` à partir de `game/`. Le relancer avant chaque commit qui touche `game/`.
+- Animations : BVH du Bandai Namco Research Motion Dataset (clone en lecture dans /home/claude/bandainamcoresearchinc/…), adaptées à chaque squelette par `tools/bvh_retarget.py rig.gltf.json clip.bvh game/anim/<rig>_<anim>.json [--loop | --start s --end s]`. Blender (`pip install bpy`) est disponible dans l'environnement de travail.

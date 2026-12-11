@@ -200,7 +200,9 @@ const GLB = {}, CLIPS = {};
   };
   $('startBtn').disabled = true; $('loading').textContent = 'Chargement des modèles…';
   await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha.gltf.json'), load('npcJaya', 'models/npc_jaya.gltf.json')]);
-  try { const c = await (await fetch('models/clip_run.json')).json(); CLIPS.run = c; } catch (e) { console.warn('clip', e); }
+  // motion capture (Bandai Namco Research Motion Dataset, CC BY-NC 4.0), retargeted per rig by tools/bvh_retarget.py
+  const ANIMS = { hero_f: ['run', 'walk', 'dash', 'cast'], hero_h: ['run', 'walk', 'dash', 'cast'], precheur: ['walk'], aron: ['walk', 'run', 'slam'] };
+  await Promise.all(Object.entries(ANIMS).flatMap(([rig, list]) => list.map(async n => { try { (CLIPS[rig] = CLIPS[rig] || {})[n] = await (await fetch(`anim/${rig}_${n}.json`)).json(); } catch (e) { console.warn('anim', rig, n); } })));
   $('startBtn').disabled = false;
 }
 function prepModel(gltf, targetH, byLength) {
@@ -1202,7 +1204,7 @@ function buildMage() {
 // Model space: facing +Z, up +Y, the character's left is +X. Rotations are given around those axes,
 // so the same pose code works on every rig whatever its bones' local frames.
 const AX = [new V3(1, 0, 0), new V3(0, 1, 0), new V3(0, 0, 1)];
-function makeRig(gltf, height) {
+function makeRig(gltf, height, key = null) {
   const model = SkeletonUtils.clone(gltf.scene);
   model.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(model), k = height / (box.max.y - box.min.y);
@@ -1228,7 +1230,7 @@ function makeRig(gltf, height) {
     b.quaternion.copy(rest[n]).multiply(tq);
   };
   const hipsY0 = bones.Hips ? bones.Hips.position.y : 0;
-  return { root, holder, model, bones, pose, rest, hipsY0, ph: 0, k };
+  return { root, holder, model, bones, pose, rest, hipsY0, ph: 0, k, clips: (key && CLIPS[key]) || {}, runW: 1 };
 }
 // critically-damped-ish spring: no snaps, a touch of overshoot (z < 1) for weight
 function spring(o, k, target, dt, f = 6, z = 0.85) {
@@ -1243,7 +1245,12 @@ function animHumanoid(r, dt, st) {
   const v = st.v || 0, sp = Math.min(1, v / 6.5), stride = 1.05 + 0.5 * sp;
   // phase advances with the distance covered: feet don't slide, cadence follows speed
   const dir = (st.fwd ?? 1) < -0.35 ? -1 : 1;
-  r.ph += CLIPS.run ? dt * (6.2832 / CLIPS.run.dur) * Math.min(1.3, v / 5.5) * dir : dt * (v / stride) * Math.PI * dir;
+  const cR = r.clips.run, cW = r.clips.walk;
+  if (cR || cW) {
+    r.runW = cR && cW ? clamp((v - 2) / 2.5, 0, 1) : cR ? 1 : 0;
+    const rateR = cR ? (6.2832 / cR.dur) * Math.min(1.3, v / 5.5) : 0, rateW = cW ? (6.2832 / cW.dur) * Math.min(1.6, v / 1.4) : 0;
+    r.ph += dt * (rateW * (1 - r.runW) + rateR * r.runW) * dir;
+  } else r.ph += dt * (v / stride) * Math.PI * dir;
   const ph = r.ph, s = Math.sin(ph), c = Math.cos(ph);
   const t = st.t || 0, idle = 1 - sp;
   // strafing: hips turn toward the movement, legs still walk "forward" relative to the hips
@@ -1281,20 +1288,31 @@ function animHumanoid(r, dt, st) {
   r.pose('LeftForeArm', -0.22 - (0.3 + 0.35 * elL) * sp - 0.55 * cast, 0, 0);
   r.pose('RightArm', (-sa * A + 0.6 * dash) * (1 - cast) - 1.4 * cast, -0.28 * cast, 0.2 - sway + 0.05 * sp + 0.22 * cast);
   r.pose('RightForeArm', -0.22 - (0.3 + 0.35 * elR) * sp * (1 - cast) + 0.12 * cast, 0, 0);
-  // motion-captured run (Run_02), phase locked to the distance covered, blended over the procedural pose
-  const C = CLIPS.run, w0 = Math.min(1, sp * 1.6) * (1 - 0.75 * dash);
-  if (C && w0 > 0.01) {
-    const f = ((r.ph / 6.2832) % 1 + 1) % 1 * C.frames, i0 = Math.floor(f) % C.frames, i1 = (i0 + 1) % C.frames, u = f - Math.floor(f);
-    for (const n in C.rot) {
-      const b = r.bones[n]; if (!b) continue;
-      const m = CAST_MASK[n] || 0, w = w0 * (1 - cast * m); if (w < 0.01) continue;
-      const a = C.rot[n];
-      _qa.set(a[i0 * 4], a[i0 * 4 + 1], a[i0 * 4 + 2], a[i0 * 4 + 3]); _qb.set(a[i1 * 4], a[i1 * 4 + 1], a[i1 * 4 + 2], a[i1 * 4 + 3]);
-      _qa.slerp(_qb, u); _qc.copy(r.rest[n]).multiply(_qa);
-      b.quaternion.slerp(_qc, w);
-    }
-    if (C.hipsY && r.bones.Hips) { const h = C.hipsY[i0] * (1 - u) + C.hipsY[i1] * u; r.bones.Hips.position.y = r.hipsY0 + h * w0; r.holder.position.y *= 1 - w0; }
-  } else if (r.bones.Hips) r.bones.Hips.position.y = r.hipsY0;
+  // motion capture on top of the procedural layer: locomotion (walk/run blend, phase locked to distance), then one-shots
+  if (r.bones.Hips) r.bones.Hips.position.y = r.hipsY0;
+  const wL = Math.min(1, sp * 2.2) * (1 - 0.85 * dash), p01 = ((r.ph / 6.2832) % 1 + 1) % 1;
+  if (cW && cR) { const a1 = wL * (1 - r.runW), b1 = wL * r.runW; const A = b1 >= 0.999 ? 0 : a1 / (1 - b1); applyClip(r, cW, p01, A, CAST_MASK, cast); applyClip(r, cR, p01, b1, CAST_MASK, cast); }
+  else if (cR || cW) applyClip(r, cR || cW, p01, wL, CAST_MASK, cast);
+  if (r.clips.dash && st.dashP != null && dash > 0.02) applyClip(r, r.clips.dash, st.dashP, dash, null, 0);
+  if (r.clips.cast && st.castP != null && cast > 0.02) applyClip(r, r.clips.cast, st.castP, cast, UPPER, 0);
+  if (r.clips.slam && st.slamP != null && st.slamW > 0.02) applyClip(r, r.clips.slam, st.slamP, st.slamW, null, 0);
+}
+const UPPER = { Spine: 0.6, Spine01: 0.8, Spine02: 1, neck: 1, Head: 1, LeftShoulder: 1, LeftArm: 1, LeftForeArm: 1, LeftHand: 1, RightShoulder: 1, RightArm: 1, RightForeArm: 1, RightHand: 1 };
+// clip in 'delta from rest' form; p01 in [0,1]; mask: per-bone factor (UPPER) or attenuation map (CAST_MASK, scaled by k)
+function applyClip(r, C, p01, w, mask, k) {
+  if (!C || w < 0.01) return;
+  const n0 = C.frames, f = C.loop ? p01 * n0 : clamp(p01, 0, 1) * (n0 - 1), i0 = Math.floor(f) % n0, i1 = C.loop ? (i0 + 1) % n0 : Math.min(i0 + 1, n0 - 1), u = f - Math.floor(f);
+  for (const n in C.rot) {
+    const b = r.bones[n]; if (!b) continue;
+    let ww = w;
+    if (mask === UPPER) ww *= mask[n] || 0; else if (mask) ww *= 1 - (k || 0) * (mask[n] || 0);
+    if (ww < 0.01) continue;
+    const a = C.rot[n];
+    _qa.set(a[i0 * 4], a[i0 * 4 + 1], a[i0 * 4 + 2], a[i0 * 4 + 3]); _qb.set(a[i1 * 4], a[i1 * 4 + 1], a[i1 * 4 + 2], a[i1 * 4 + 3]);
+    _qa.slerp(_qb, u); _qc.copy(r.rest[n]).multiply(_qa);
+    b.quaternion.slerp(_qc, Math.min(1, ww));
+  }
+  if (C.hipsY && r.bones.Hips && mask !== UPPER) { const h = C.hipsY[i0] * (1 - u) + C.hipsY[i1] * u; r.bones.Hips.position.y += h * w; r.holder.position.y *= 1 - Math.min(1, w); }
 }
 const CAST_MASK = { RightShoulder: 1, RightArm: 1, RightForeArm: 1, RightHand: 1, LeftArm: 0.6, LeftForeArm: 0.6, Spine: 0.4, Spine01: 0.5, Spine02: 0.5, neck: 0.3, Head: 0.3 };
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion();
@@ -1312,8 +1330,8 @@ function gaitState(st, dt, vel, face, extra = {}) {
   st.t = extra.t ?? 0;
   return st;
 }
-function buildHero(gltf) {
-  const H = 2.3, r = makeRig(gltf, H);
+function buildHero(gltf, key) {
+  const H = 2.3, r = makeRig(gltf, H, key);
   r.model.traverse(o => { if (o.isMesh && o.material.map) { o.material.emissive = new THREE.Color('#ffffff'); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 0.22; } });
   const root = r.root, body = new THREE.Group();
   root.remove(r.holder); root.add(body); body.add(r.holder);
@@ -1364,7 +1382,7 @@ function buildMageGLB(gltf) {
   const sparkGlow = glowSprite('#ffe2a8', 0.9, 0.7); spark.add(sparkGlow);
   return { glb: true, root, body, bR, bL, gem: hand, gemM, gemGlow, glowL, spark, sparkGlow };
 }
-const HEROES = { F: GLB.heroF ? buildHero(GLB.heroF) : null, H: GLB.heroH ? buildHero(GLB.heroH) : null };
+const HEROES = { F: GLB.heroF ? buildHero(GLB.heroF, 'hero_f') : null, H: GLB.heroH ? buildHero(GLB.heroH, 'hero_h') : null };
 const MAGE_OLD = GLB.mage ? buildMageGLB(GLB.mage) : (() => { const m = buildMage(); m.body.scale.setScalar(1.12); return m; })();
 let mage = HEROES[hero.sex] || HEROES.F || MAGE_OLD;
 scene.add(mage.root);
@@ -1585,7 +1603,7 @@ function buildCrawler() {
 }
 function buildPreacher() {
   if (GLB.precheur) {
-    const r = makeRig(GLB.precheur, 2.35);
+    const r = makeRig(GLB.precheur, 2.35, 'precheur');
     const g = new THREE.Group(), body = new THREE.Group(); g.add(body); r.root.remove(r.holder); body.add(r.holder);
     const halo = new THREE.Group(); halo.position.set(0, 2.15, -0.25); body.add(halo);
     for (let i = 0; i < 9; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.5, 5), M.bone); const a = i / 9 * Math.PI * 2; sp.position.set(Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0); sp.rotation.z = a - Math.PI / 2; halo.add(sp); }
@@ -1608,7 +1626,7 @@ function buildPreacher() {
 }
 function buildBoss() {
   if (GLB.aron) {
-    const r = makeRig(GLB.aron, 5.4);
+    const r = makeRig(GLB.aron, 5.4, 'aron');
     const g = new THREE.Group(), body = new THREE.Group(); g.add(body); r.root.remove(r.holder); body.add(r.holder);
     const core = new THREE.Object3D(); r.bones.Spine02.add(core); core.position.set(0, 10, 18); // phyrexian heart, through the breastplate
     const coreGlow = glowSprite('#ff3a4a', 2.2 / r.k / 0.01, 0.8); core.add(coreGlow);
@@ -2568,14 +2586,17 @@ function updateBoss(e, dt, dist, spd) {
     const vel = _v3.set((e.pos.x - e.lastPos.x) / Math.max(dt, 1e-3), 0, (e.pos.z - e.lastPos.z) / Math.max(dt, 1e-3)); e.lastPos.copy(e.pos);
     vel.multiplyScalar(1 / 2.8); // a 6 m giant: same gait, slower and heavier
     gaitState(e.st, dt, vel, e.g.rotation.y, { t: time });
+    if (e.state === 'slam') { if (!e.st.slamOn) { e.st.slamOn = true; e.st.slamT = 0; e.st.slamDur = Math.max(0.3, e.wt) / 0.55; } }
+    if (e.st.slamOn) { e.st.slamT += dt; if (e.st.slamT > e.st.slamDur) e.st.slamOn = false; }
+    e.st.slamP = e.st.slamOn ? e.st.slamT / e.st.slamDur : 1; spring(e.st, 'slamW', e.st.slamOn ? 1 : 0, dt, 5, 0.9);
     animHumanoid(r, dt, e.st);
-    for (const [a, side] of [[Ra, 'Right'], [La, 'Left']]) {
+    if (!e.st.slamOn) for (const [a, side] of [[Ra, 'Right'], [La, 'Left']]) {
       const k = side[0];
       const x = spring(e.st, 'ax' + k, a.sh.rotation.x, dt, 3.2, 0.7), z = spring(e.st, 'az' + k, a.sh.rotation.z - 0.27 * a.s, dt, 3.2, 0.7), el = spring(e.st, 'el' + k, a.el.rotation.x + 0.15, dt, 3.5, 0.75);
       r.pose(side + 'Arm', x, 0, z); r.pose(side + 'ForeArm', el, 0, 0);
     }
     const sp = spring(e.st, 'spineB', e.state === 'slam' ? -0.3 : e.state === 'wave' ? 0.18 : 0, dt, 2.5, 0.7);
-    r.pose('Spine', sp, 0, 0);
+    if (!e.st.slamOn) r.pose('Spine', sp, 0, 0);
   } else { e.pos.y = 2.6; e.body.position.y = 0.5 + Math.sin(time * 1.2) * 0.2; }
   e.g.position.copy(e.pos);
   e.g.scale.setScalar(1.15 * (1 + (e.flashT > 0 ? 0.03 : 0)));
@@ -2738,6 +2759,9 @@ function animateMage(dt, mv) {
     }
     m.st = m.st || {};
     gaitState(m.st, dt, P.vel, m.yaw, { cast: P.cast > 0 ? 1 : 0, dash: P.dashT > 0 ? 1 : 0, t: time });
+    if (P.cast > 0) { if (!m.castOn) { m.castOn = true; m.castT = 0; } m.castT += dt; } else if (m.castOn && m.castT > 0.66) m.castOn = false; else if (m.castOn) m.castT += dt;
+    m.st.castP = m.castOn ? m.castT / 0.66 : 1;
+    m.st.dashP = P.dashT > 0 ? 1 - P.dashT / 0.22 : 1;
     animHumanoid(m.rig, dt, m.st);
     if (P.hover > 0) m.root.position.y += P.hover * 0.5;
     const target = P.cast > 0 ? P.castCol : tmpC.set(hero.spark);

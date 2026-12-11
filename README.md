@@ -34,3 +34,7 @@ Document de gameplay : https://claude.ai/artifact/7NuKTDEHG8cNHLYuhL3qRr
 
 - Musiques : Kevin MacLeod (incompetech.com), licence CC BY 4.0 — « Five Armies » (titre), « Lord of the Land » (exploration), « Dark Times » (terres corrompues), « Volatile Reaction » (combat contre Aron).
 - Bruitages : OpenGameArt — 80 CC0 RPG SFX, 40 CC0 Water/Splash/Slime SFX, RPG Sound Pack, Teleport Spell (CC0) ; Spell Sounds Starter Pack (CC BY-SA 3.0) ; Magic SFX Preview Pack (CC BY 3.0). Bruitages générés pour le jeu avec Mirelo (Higgsfield).
+
+## Crédits animation
+
+- Animations captées : [Bandai Namco Research Motion Dataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset), licence CC BY-NC 4.0 (usage non commercial), adaptées à nos squelettes par `tools/bvh_retarget.py`.
