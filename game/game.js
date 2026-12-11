@@ -1229,8 +1229,14 @@ function makeRig(gltf, height, key = null) {
     tq.setFromAxisAngle(A[0], x); tq2.setFromAxisAngle(A[1], y); tq.multiply(tq2); tq2.setFromAxisAngle(A[2], z); tq.multiply(tq2);
     b.quaternion.copy(rest[n]).multiply(tq);
   };
+  // add(name, x, y, z): extra rotation on top of whatever the bone has now (reactions, death)
+  const add = (n, x = 0, y = 0, z = 0) => {
+    const b = bones[n]; if (!b) return; const A = axes[n];
+    tq.setFromAxisAngle(A[0], x); tq2.setFromAxisAngle(A[1], y); tq.multiply(tq2); tq2.setFromAxisAngle(A[2], z); tq.multiply(tq2);
+    b.quaternion.multiply(tq);
+  };
   const hipsY0 = bones.Hips ? bones.Hips.position.y : 0;
-  return { root, holder, model, bones, pose, rest, hipsY0, ph: 0, k, clips: (key && CLIPS[key]) || {}, runW: 1 };
+  return { root, holder, model, bones, pose, add, rest, hipsY0, ph: 0, k, clips: (key && CLIPS[key]) || {}, runW: 1 };
 }
 // critically-damped-ish spring: no snaps, a touch of overshoot (z < 1) for weight
 function spring(o, k, target, dt, f = 6, z = 0.85) {
@@ -1296,6 +1302,16 @@ function animHumanoid(r, dt, st) {
   if (r.clips.dash && st.dashP != null && dash > 0.02) applyClip(r, r.clips.dash, st.dashP, dash, null, 0);
   if (r.clips.cast && st.castP != null && cast > 0.02) applyClip(r, r.clips.cast, st.castP, cast, UPPER, 0);
   if (r.clips.slam && st.slamP != null && st.slamW > 0.02) applyClip(r, r.clips.slam, st.slamP, st.slamW, null, 0);
+  // hit: a sharp flinch backward that springs back (st.hit is kicked to 1 by the damage code)
+  const h = spring(st, 'hitS', st.hit || 0, Math.min(dt, 0.05), 7, 0.45); st.hit = Math.max(0, (st.hit || 0) - dt * 8);
+  if (Math.abs(h) > 0.01) { r.add('Spine', -0.28 * h, 0, 0.1 * h); r.add('Spine02', -0.22 * h, 0, 0); r.add('Head', -0.35 * h, 0.15 * h, 0); r.add('LeftArm', 0.3 * h, 0, 0.25 * h); r.add('RightArm', 0.3 * h, 0, -0.25 * h); }
+  // death: knees give, the body topples backward from the feet
+  const d = spring(st, 'deadS', st.dead ? 1 : 0, Math.min(dt, 0.05), 1.6, 0.75);
+  if (d > 0.01) {
+    r.add('LeftUpLeg', -0.5 * d, 0, 0); r.add('RightUpLeg', -0.35 * d, 0, 0); r.add('LeftLeg', 0.9 * d, 0, 0); r.add('RightLeg', 0.7 * d, 0, 0);
+    r.add('Spine', 0.25 * d, 0, 0); r.add('Head', 0.3 * d, 0.3 * d, 0); r.add('LeftArm', -0.4 * d, 0, 0.9 * d); r.add('RightArm', -0.3 * d, 0, -1.0 * d);
+    r.holder.rotation.x = -1.42 * Math.min(1, d); r.holder.position.y -= 0.15 * d;
+  } else r.holder.rotation.x = 0;
 }
 const UPPER = { Spine: 0.6, Spine01: 0.8, Spine02: 1, neck: 1, Head: 1, LeftShoulder: 1, LeftArm: 1, LeftForeArm: 1, LeftHand: 1, RightShoulder: 1, RightArm: 1, RightForeArm: 1, RightHand: 1 };
 // clip in 'delta from rest' form; p01 in [0,1]; mask: per-bone factor (UPPER) or attenuation map (CAST_MASK, scaled by k)
@@ -1700,7 +1716,7 @@ function damageEnemy(e, dmg, color = '#ffffff', knock = null) {
   if (e.type === 'boss' && !bossActive) return;
   if (P.buffT > 0) dmg = Math.round(dmg * 1.6);
   if (P.auraT > 0) dmg = Math.round(dmg * 1.5);
-  e.hp -= dmg; e.flashT = 0.12; e.aggro = true; sfx('touche', 0.4, e.pos, 0.07);
+  e.hp -= dmg; e.flashT = 0.12; e.aggro = true; if (e.st) e.st.hit = e.type === 'boss' ? 0.45 : 1; sfx('touche', 0.4, e.pos, 0.07);
   if (e.camp) for (const o of enemies) if (o.camp === e.camp && o.alive) o.aggro = true;
   if (knock && e.type !== 'boss') e.kb.add(knock);
   if (color !== '#fffff0') P.loyalty = Math.min(10, P.loyalty + dmg / 90); // planeswalker abilities don't refill loyalty
@@ -1721,7 +1737,7 @@ function killEnemy(e) {
 function damagePlayer(dmg, src) {
   if (!P.alive || P.inv > 0 || state !== 'play') return;
   if (P.shield > 0) { dmg *= 0.2; ringBurst(P.pos.clone().setY(P.pos.y + 1.2), '#7cc8ff', 14, 5, 0.3, 0.4); }
-  P.hp -= dmg; P.lastHurt = time; sfx('blesse', 0.8, null, 0.25);
+  P.hp -= dmg; P.lastHurt = time; sfx('blesse', 0.8, null, 0.25); if (mage.st) mage.st.hit = 1;
   P.linkT = 0;
   if (P.channel) interruptChannel();
   $('hurt').style.boxShadow = 'inset 0 0 140px 40px rgba(170,20,30,.55)';
@@ -2404,6 +2420,10 @@ function updateEnemies(dt) {
     const e = enemies[i];
     if (e.jailed) continue;
     if (!e.alive) {
+      if (e.rig) { // fall first, then melt into the oil
+        e.st.dead = true; animHumanoid(e.rig, dt, e.st);
+        e.fallT = (e.fallT || 0) + dt; if (e.fallT < (e.type === 'boss' ? 2.2 : 1.1)) continue;
+      }
       e.dying -= dt * (e.type === 'boss' ? 0.35 : 1.6);
       e.g.scale.setScalar(Math.max(0.001, e.dying) * (e.type === 'boss' ? 1.15 : 1));
       e.g.position.y -= dt * 0.6;
@@ -2705,7 +2725,7 @@ function moveVector() {
 // AZERTY: the ultimate is on physical "A" (KeyQ). On QWERTY "Q" = KeyQ too. Both fine. KeyA is "move left" for QWERTY and "Q" for AZERTY.
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new V3(0, 1, 0), 0);
 function updatePlayer(dt) {
-  if (!P.alive) return;
+  if (!P.alive) { if (mage.rig) { P.vel.set(0, 0, 0); animateMage(dt, new V3()); } return; }
   P.atkCd -= dt; P.dashCd -= dt; P.inv -= dt; P.cast -= dt; P.shield = Math.max(0, P.shield - dt); P.hover = Math.max(0, P.hover - dt);
   // aim
   if (!TOUCH) {
@@ -2759,6 +2779,7 @@ function animateMage(dt, mv) {
     }
     m.st = m.st || {};
     gaitState(m.st, dt, P.vel, m.yaw, { cast: P.cast > 0 ? 1 : 0, dash: P.dashT > 0 ? 1 : 0, t: time });
+    m.st.dead = !P.alive;
     if (P.cast > 0) { if (!m.castOn) { m.castOn = true; m.castT = 0; } m.castT += dt; } else if (m.castOn && m.castT > 0.66) m.castOn = false; else if (m.castOn) m.castT += dt;
     m.st.castP = m.castOn ? m.castT / 0.66 : 1;
     m.st.dashP = P.dashT > 0 ? 1 - P.dashT / 0.22 : 1;
@@ -2828,7 +2849,7 @@ const _c1 = new THREE.Color(), _v3 = new V3();
 function die() {
   P.alive = false; P.hp = 0; stats.deaths++;
   burst(P.pos.clone().setY(P.pos.y + 1), '#fff1c2', 80, 8, 0.5, 1.2);
-  mage.root.visible = false;
+  if (!mage.rig) mage.root.visible = false; // rigged bodies fall instead
   toast('Ton étincelle vacille…', 2.5);
   setTimeout(() => {
     const f = $('fade'); f.style.background = '#000'; f.style.opacity = 1;
@@ -2935,6 +2956,33 @@ function newGame() {
   stats.spells = 0; stats.deaths = 0; stats.start = performance.now();
   renderObjectives(); renderHand(); renderMana();
 }
+// ---------------- save (localStorage): quest, lands, deck, position ----------------
+const SAVE_KEY = 'tap_save_v1';
+const hasSave = () => { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+function writeSave() {
+  if (state !== 'play' || !P.alive || bossActive) return;
+  const camps = ['t', 'W', 'U', 'm'].filter(c => !enemies.some(e => e.camp === c && (e.alive || e.jailed)));
+  const sv = { v: 1, t: Date.now(), Q, lands: LANDS.map(l => [l.id, l.linked, l.gives]), deck: [...drawPile, ...discard, ...hand.filter(Boolean)],
+    pos: [P.pos.x, P.pos.z], respawn: P.respawn, loyalty: P.loyalty, barrierUp, camps };
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(sv)); } catch (e) {}
+}
+function loadSave() {
+  let sv; try { sv = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {} if (!sv) return false;
+  for (const [id, linked, gives] of sv.lands) { const L = LANDS.find(l => l.id === id); if (L) { L.linked = linked; L.gives = gives; setLandLit(L, linked); } }
+  for (const c of sv.camps || []) for (const e of enemies) if (e.camp === c) { e.alive = false; scene.remove(e.g); e.bar && e.bar.remove(); }
+  for (let i = enemies.length - 1; i >= 0; i--) if (!enemies[i].alive && enemies[i].type !== 'boss') enemies.splice(i, 1);
+  drawPile = shuffle(sv.deck.filter(id => CARDS[id])); discard = []; hand = [null, null, null, null]; for (let i = 0; i < 4; i++) hand[i] = draw();
+  for (const c of MANA_ORDER) mana[c] = manaMax(c);
+  Q = sv.Q || 0; P.loyalty = sv.loyalty ?? 3; barrierUp = sv.barrierUp !== false; P.respawn = sv.respawn || P.respawn;
+  if (!barrierUp) { barrierFade = 0; placeNPC('danitha', ARENA.x + 4, ARENA.z + ARENA.r + 8); }
+  P.pos.set(sv.pos[0], groundY(sv.pos[0], sv.pos[1]) + 0.4, sv.pos[1]);
+  handKey = ''; lastManaKey = ''; renderObjectives(); renderHand(); renderMana();
+  return true;
+}
+setInterval(writeSave, 5000);
+addEventListener('pagehide', writeSave); document.addEventListener('visibilitychange', () => { if (document.hidden) writeSave(); });
+
 function intro() {
   state = 'intro';
   document.body.classList.add('playing');
@@ -2967,7 +3015,7 @@ function intro() {
 }
 let introUpdate = null;
 function winSequence() {
-  state = 'win';
+  state = 'win'; clearSave();
   P.hover = 99;
   for (let i = 0; i < 6; i++) setTimeout(() => { burst(P.pos.clone().setY(P.pos.y + 1), '#fff1c2', 60, 10, 0.5, 1); flash(P.pos, '#fff1c2', 200, 0.5); }, i * 250);
   setTimeout(() => { const f = $('fade'); f.style.background = '#fff'; f.style.opacity = 1; }, 1600);
@@ -2980,7 +3028,9 @@ function winSequence() {
   }, 2600);
 }
 const cineSeen = () => { try { return localStorage.getItem('tap_cine') === '1'; } catch (e) { return false; } };
-$('startBtn').addEventListener('click', () => openCreator(() => { newGame(); if (cineSeen()) intro(); else playCine(intro); }));
+$('startBtn').addEventListener('click', () => openCreator(() => { clearSave(); newGame(); if (cineSeen()) intro(); else playCine(intro); }));
+$('contBtn').addEventListener('click', () => { newGame(); loadSave(); intro(); });
+if (hasSave()) { $('contBtn').classList.remove('hidden'); $('startBtn').textContent = 'Nouvelle partie'; $('startBtn').classList.add('alt'); }
 $('cineBtn').addEventListener('click', () => { if (!hero.name) hero.name = 'Planeswalker'; playCine(null); });
 $('againBtn').addEventListener('click', () => { $('end').classList.add('hidden'); P.hover = 0; newGame(); intro(); });
 
@@ -3056,4 +3106,4 @@ function loop(now) {
   composer.render();
 }
 requestAnimationFrame(loop);
-window.__game = { setZoom: z => { zoom = z; }, q: () => Q, dlg: () => !!dlg, P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
+window.__game = { setZoom: z => { zoom = z; }, damagePlayer, q: () => Q, dlg: () => !!dlg, P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
