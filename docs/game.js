@@ -199,7 +199,7 @@ const GLB = {}, CLIPS = {};
     } catch (e) { console.warn('model', k, e); $('loading').textContent = 'Modèle ' + k + ' indisponible : ' + e.message; }
   };
   $('startBtn').disabled = true; $('loading').textContent = 'Chargement des modèles…';
-  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha.gltf.json'), load('npcJaya', 'models/npc_jaya.gltf.json')]);
+  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha_rig.gltf.json'), load('npcJaya', 'models/npc_jaya_rig.gltf.json')]);
   // motion capture (Bandai Namco Research Motion Dataset, CC BY-NC 4.0), retargeted per rig by tools/bvh_retarget.py
   const ANIMS = { hero_f: ['run', 'walk', 'dash', 'cast'], hero_h: ['run', 'walk', 'dash', 'cast'], precheur: ['walk'], aron: ['walk', 'run', 'slam'] };
   await Promise.all(Object.entries(ANIMS).flatMap(([rig, list]) => list.map(async n => { try { (CLIPS[rig] = CLIPS[rig] || {})[n] = await (await fetch(`anim/${rig}_${n}.json`)).json(); } catch (e) { console.warn('anim', rig, n); } })));
@@ -2273,6 +2273,11 @@ $('dlg').addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDe
 // NPC bodies: the hero rig, re-tinted, until they get their own models
 const NPCS = {};
 function makeNPC(id, x, z, tint, scale = 1, own = null) {
+  if (own && own.scene.getObjectByProperty('type', 'SkinnedMesh')) { // own mesh skinned on the hero skeleton (tools/blender_skin.py)
+    const r = makeRig(own, 2.25 * scale, 'hero_f'); const g = r.root; g.position.set(x, groundY(x, z), z); scene.add(g);
+    const mark = document.createElement('div'); mark.className = 'qmark'; $('fx').appendChild(mark);
+    const n = { id, r, g, st: {}, mark, face: 0, walk: null }; NPCS[id] = n; return n;
+  }
   if (own) { // own static model (TRELLIS): stands, breathes, turns toward the player
     const g = new THREE.Group(), body = prepModel(own, 2.25 * scale); g.add(body); g.position.set(x, groundY(x, z), z); scene.add(g);
     const mark = document.createElement('div'); mark.className = 'qmark'; $('fx').appendChild(mark);
@@ -2286,7 +2291,7 @@ function makeNPC(id, x, z, tint, scale = 1, own = null) {
   const mark = document.createElement('div'); mark.className = 'qmark'; $('fx').appendChild(mark);
   const n = { id, r, g, st: {}, mark, face: 0 }; NPCS[id] = n; return n;
 }
-function placeNPC(id, x, z) { const n = NPCS[id]; if (n) n.g.position.set(x, groundY(x, z), z); }
+function placeNPC(id, x, z, walk = false) { const n = NPCS[id]; if (!n) return; if (walk && n.r) { n.walk = new V3(x, 0, z); return; } n.walk = null; n.g.position.set(x, groundY(x, z), z); }
 let Q = 0; // quest step
 const QUEST = [
   'Parler à l\'inconnue en armure',
@@ -2324,13 +2329,25 @@ function talk(id) {
   ], () => { Q = 5; renderObjectives(); });
 }
 function updateNPCs(dt) {
+  npcT += dt; const time = npcT; // NPCs keep breathing and gesturing while a dialogue pauses the world
   for (const id in NPCS) {
     const n = NPCS[id], p = n.g.position, d = Math.hypot(P.pos.x - p.x, P.pos.z - p.z);
     // look at the player when close, otherwise idle
-    const want = d < 14 ? Math.atan2(P.pos.x - p.x, P.pos.z - p.z) : n.face;
-    n.g.rotation.y = lerpAngle(n.g.rotation.y, want, dt * 3);
+    let want = d < 14 ? Math.atan2(P.pos.x - p.x, P.pos.z - p.z) : n.face;
+    const vel = _v3.set(0, 0, 0);
+    if (n.walk) { // runs to her next place
+      const dx = n.walk.x - p.x, dz = n.walk.z - p.z, L = Math.hypot(dx, dz);
+      if (L < 0.6) n.walk = null; else { const sp = Math.min(6.2, L * 2); vel.set(dx / L * sp, 0, dz / L * sp); p.x += vel.x * dt; p.z += vel.z * dt; want = Math.atan2(dx, dz); }
+      p.y = groundY(p.x, p.z);
+    }
+    n.g.rotation.y = lerpAngle(n.g.rotation.y, want, dt * (n.walk ? 8 : 3));
     if (n.still) { const b = Math.sin(time * 1.6 + n.id.length) * 0.012; n.body.scale.y = n.body.scale.x * (1 + b); n.body.rotation.z = Math.sin(time * 0.6 + n.id.length) * 0.015; }
-    else { gaitState(n.st, dt, _v3.set(0, 0, 0), n.g.rotation.y, { t: time + n.id.length }); animHumanoid(n.r, dt, n.st); }
+    else {
+      gaitState(n.st, dt, vel, n.g.rotation.y, { t: time + n.id.length }); animHumanoid(n.r, dt, n.st);
+      const talking = dlg && dlg.lines[dlg.i] && dlg.lines[dlg.i][0] === id;
+      const g = spring(n.st, 'talk', talking ? 1 : 0, Math.min(dt, 0.05), 2.5, 0.8);
+      if (g > 0.01) { const w = Math.sin(time * 3.1 + id.length), w2 = Math.sin(time * 2.3); n.r.add('RightArm', (-0.55 - 0.2 * w) * g, 0, 0.15 * g); n.r.add('RightForeArm', (-0.6 + 0.25 * w2) * g, 0, 0); n.r.add('LeftArm', (-0.15 + 0.1 * w2) * g, 0, 0); n.r.add('Head', 0.06 * Math.sin(time * 4.3) * g, 0.1 * w * g, 0); }
+    }
     const wants = npcWants(id);
     const s = toScreen(_v2.copy(p).setY(p.y + 2.9));
     n.mark.style.display = wants && s.vis && n.g.visible ? 'block' : 'none';
@@ -2408,7 +2425,7 @@ function finishLink(L, c) {
   box.querySelectorAll('.pickc').forEach(d => d.addEventListener('click', () => {
     sfx('recomp', 0.9); const id = d.dataset.id; drawPile.push(id); shuffle(drawPile); box.classList.add('hidden');
     toast(`${CARDS[id].name} rejoint ton deck.`, 2.5);
-    if (barrierUp && LANDS.filter(l => l.linked).length >= 2) setTimeout(() => { barrierUp = false; renderObjectives(); placeNPC('danitha', ARENA.x + 4, ARENA.z + ARENA.r + 8); say([['danitha', 'Le sanctuaire s\'est ouvert. Je t\'attends devant, au nord.'], ['danitha', 'Chaque terre encore malade le rend plus fort. À toi de voir si tu te sens prêt.']]); }, 800);
+    if (barrierUp && LANDS.filter(l => l.linked).length >= 2) setTimeout(() => { barrierUp = false; renderObjectives(); placeNPC('danitha', ARENA.x + 4, ARENA.z + ARENA.r + 8, true); say([['danitha', 'Le sanctuaire s\'est ouvert. Je t\'attends devant, au nord.'], ['danitha', 'Chaque terre encore malade le rend plus fort. À toi de voir si tu te sens prêt.']]); }, 800);
   }, { once: true }));
 }
 
@@ -3040,10 +3057,11 @@ $('againBtn').addEventListener('click', () => { $('end').classList.add('hidden')
 newGame();
 camPos.set(0, 30, 90); camLook.set(0, 0, 40);
 let last = performance.now(), frames = 0;
-const CHOICE = $('choice'), DECKV = $('deckView');
+const CHOICE = $('choice'), DECKV = $('deckView'); let realDt = 0, npcT = 0;
 function loop(now) {
   requestAnimationFrame(loop);
   let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  realDt = dt;
   if (!CHOICE.classList.contains('hidden') || !DECKV.classList.contains('hidden') || dlg) dt = 0; // overlays pause the world
   dt *= timeScale; time += dt;
   frames++;
@@ -3064,7 +3082,7 @@ function loop(now) {
     } else animateMage(dt, new V3());
     updateEnemies(state === 'intro' ? 0 : dt);
     updateAllies(dt);
-    updateNPCs(dt);
+    updateNPCs(dlg ? realDt : dt);
     updateProjectiles(dt);
     // mana regen
     for (const c of MANA_ORDER) { const n = landsGiving(c); if (n && mana[c] < manaMax(c)) { manaT[c] += dt * n; if (manaT[c] >= MANA_REGEN) { manaT[c] = 0; mana[c]++; } } }
@@ -3106,4 +3124,4 @@ function loop(now) {
   composer.render();
 }
 requestAnimationFrame(loop);
-window.__game = { setZoom: z => { zoom = z; }, damagePlayer, q: () => Q, dlg: () => !!dlg, P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
+window.__game = { NPCS: () => NPCS, THREE, setZoom: z => { zoom = z; }, damagePlayer, q: () => Q, dlg: () => !!dlg, P, enemies, LANDS, mana, hand, allies, castSlot, setHand: (i, id) => { hand[i] = id; renderHand(); }, state: () => state, completeLink, startBoss: () => { barrierUp = false; P.pos.set(ARENA.x, 3, ARENA.z + 10); }, damageEnemy, boss: () => boss };
