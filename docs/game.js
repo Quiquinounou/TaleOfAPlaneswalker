@@ -199,7 +199,7 @@ const GLB = {}, CLIPS = {};
     } catch (e) { console.warn('model', k, e); $('loading').textContent = 'Modèle ' + k + ' indisponible : ' + e.message; }
   };
   $('startBtn').disabled = true; $('loading').textContent = 'Chargement des modèles…';
-  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha_rig.gltf.json'), load('npcJaya', 'models/npc_jaya_rig.gltf.json'), load('decoTour', 'models/deco_tour.gltf.json'), load('decoRuines', 'models/deco_ruines.gltf.json'), load('decoBanniere', 'models/deco_banniere.gltf.json'), load('decoMur', 'models/deco_mur.gltf.json')]);
+  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha_rig.gltf.json'), load('npcJaya', 'models/npc_jaya_rig.gltf.json'), load('decoTour', 'models/deco_tour.gltf.json'), load('decoRuines', 'models/deco_ruines.gltf.json'), load('decoBanniere', 'models/deco_banniere.gltf.json'), load('decoMur', 'models/deco_mur.gltf.json'), load('decoMurRuine', 'models/deco_murruine.gltf.json'), load('decoPorte', 'models/deco_porte.gltf.json'), load('decoAutel', 'models/deco_autel.gltf.json'), load('decoCharrette', 'models/deco_charrette.gltf.json')]);
   // motion capture (Bandai Namco Research Motion Dataset, CC BY-NC 4.0), retargeted per rig by tools/bvh_retarget.py
   const ANIMS = { hero_f: ['run', 'walk', 'dash', 'cast'], hero_h: ['run', 'walk', 'dash', 'cast'], precheur: ['walk'], aron: ['walk', 'run', 'slam'] };
   await Promise.all(Object.entries(ANIMS).flatMap(([rig, list]) => list.map(async n => { try { (CLIPS[rig] = CLIPS[rig] || {})[n] = await (await fetch(`anim/${rig}_${n}.json`)).json(); } catch (e) { console.warn('anim', rig, n); } })));
@@ -893,7 +893,12 @@ if (GLB.decoRuines) { deco('decoRuines', 10, 0, 22, 0.1, true, [[-3.2, -1, 1.1],
 else { arch(0, 22, 0.1); arch(-26, 40, 0.4); }
 // Bénalian rampart west of the Plain, around the tower
 for (const [x, z, r] of [[-78, 8, Math.PI / 2 + 0.15], [-76, 23, Math.PI / 2 + 0.55], [-62, -18, 0.35]]) deco('decoMur', 14, x, z, r, true, [[-5, 0, 1.6], [-1.7, 0, 1.6], [1.7, 0, 1.6], [5, 0, 1.6]]);
-for (const [x, z, r] of [[-4, 38, 0], [4, 38, 0], [-6, -37, 0], [6, -37, 0], [-64, -2, 0.6], [-52, 10, 1.2]]) deco('decoBanniere', 5.5, x, z, r, false, [[0, 0, 0.5]]);
+deco('decoPorte', 10, 0, 41, 0, true, [[-3.9, 0, 1.9], [3.9, 0, 1.9]]);            // Bénalia gate on the road north
+deco('decoAutel', 5, -10, 51, 0.7, false, [[0, 0, 2.0]]);                         // shrine of Serra near the landing spot
+deco('decoCharrette', 5, 11, 46, -1.1, true, [[-1.2, 0, 1.3], [1.2, 0, 1.3]]);      // Danitha's supply cart
+deco('decoMurRuine', 10, -16, -40, 0.5, true, [[-3, 0, 1.6], [3, 0, 1.6]]);         // broken walls before the sanctuary
+deco('decoMurRuine', 9, 17, -42, -0.6 + Math.PI, true, [[-3, 0, 1.5], [3, 0, 1.5]]);
+for (const [x, z, r] of [[-7, 35, 0], [7, 35, 0], [-6, -37, 0], [6, -37, 0], [-64, -2, 0.6], [-52, 10, 1.2]]) deco('decoBanniere', 5.5, x, z, r, false, [[0, 0, 0.5]]);
 for (const [x, z] of [[8, 30], [-9, 15], [14, 2], [-16, -2], [-38, 30], [36, 34], [22, -40], [-22, -38], [-64, 28], [56, 32], [-44, -30]]) {
   place(column(rnd(4, 6.5), Math.random() < 0.6), x, z, rnd(0, 6), -0.15); colliders.push({ x, z, r: 0.9 });
 }
