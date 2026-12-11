@@ -199,7 +199,7 @@ const GLB = {}, CLIPS = {};
     } catch (e) { console.warn('model', k, e); $('loading').textContent = 'Modèle ' + k + ' indisponible : ' + e.message; }
   };
   $('startBtn').disabled = true; $('loading').textContent = 'Chargement des modèles…';
-  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha_rig.gltf.json'), load('npcJaya', 'models/npc_jaya_rig.gltf.json')]);
+  await Promise.all([load('rampant', 'models/rampant.gltf.json'), load('heroF', 'models/hero_f.gltf.json'), load('heroH', 'models/hero_h.gltf.json'), load('precheur', 'models/precheur.gltf.json'), load('aron', 'models/aron.gltf.json'), load('npcDanitha', 'models/npc_danitha_rig.gltf.json'), load('npcJaya', 'models/npc_jaya_rig.gltf.json'), load('decoTour', 'models/deco_tour.gltf.json'), load('decoRuines', 'models/deco_ruines.gltf.json'), load('decoBanniere', 'models/deco_banniere.gltf.json')]);
   // motion capture (Bandai Namco Research Motion Dataset, CC BY-NC 4.0), retargeted per rig by tools/bvh_retarget.py
   const ANIMS = { hero_f: ['run', 'walk', 'dash', 'cast'], hero_h: ['run', 'walk', 'dash', 'cast'], precheur: ['walk'], aron: ['walk', 'run', 'slam'] };
   await Promise.all(Object.entries(ANIMS).flatMap(([rig, list]) => list.map(async n => { try { (CLIPS[rig] = CLIPS[rig] || {})[n] = await (await fetch(`anim/${rig}_${n}.json`)).json(); } catch (e) { console.warn('anim', rig, n); } })));
@@ -844,7 +844,20 @@ function arch(x, z, rot) {
   colliders.push({ x: x - 2.2 * c, z: z + 2.2 * s, r: 0.9 }, { x: x + 2.2 * c, z: z - 2.2 * s, r: 0.9 });
 }
 // ruins along the way
-arch(0, 22, 0.1); arch(-30, -18, 0.9); arch(28, -24, -0.7); arch(-26, 40, 0.4);
+arch(-30, -18, 0.9); arch(28, -24, -0.7);
+// Bénalia: TRELLIS models from Quentin's images (towers, ruins, banners)
+function deco(key, h, x, z, rot, byLength = false, cols = []) {
+  if (!GLB[key]) return null;
+  const o = prepModel(GLB[key], h, byLength); place(o, x, z, rot, -0.2);
+  const c = Math.cos(rot), s = Math.sin(rot);
+  for (const [dx, dz, r] of cols) colliders.push({ x: x + dx * c + dz * s, z: z - dx * s + dz * c, r });
+  return o;
+}
+deco('decoTour', 17, -70, -6, 0.6, false, [[0, 0, 2.6]]);
+deco('decoTour', 14, 50, 62, -2.3, false, [[0, 0, 2.2]]);
+if (GLB.decoRuines) { deco('decoRuines', 10, 0, 22, 0.1, true, [[-3.2, -1, 1.1], [3.2, -1, 1.1]]); deco('decoRuines', 9, -26, 40, 0.4 + Math.PI, true, [[-2.9, 1, 1], [2.9, 1, 1]]); }
+else { arch(0, 22, 0.1); arch(-26, 40, 0.4); }
+for (const [x, z, r] of [[-4, 38, 0], [4, 38, 0], [-6, -37, 0], [6, -37, 0], [-64, -2, 0.6], [-52, 10, 1.2]]) deco('decoBanniere', 5.5, x, z, r, false, [[0, 0, 0.5]]);
 for (const [x, z] of [[8, 30], [-9, 15], [14, 2], [-16, -2], [-38, 30], [36, 34], [22, -40], [-22, -38], [-64, 28], [56, 32], [-44, -30]]) {
   place(column(rnd(4, 6.5), Math.random() < 0.6), x, z, rnd(0, 6), -0.15); colliders.push({ x, z, r: 0.9 });
 }
